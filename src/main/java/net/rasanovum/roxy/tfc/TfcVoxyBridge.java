@@ -49,6 +49,7 @@ public final class TfcVoxyBridge {
     private static volatile Object world;
     private static volatile TfcClimateStore climate;
     private static volatile Adapter adapter;
+    private static volatile boolean adapterUnavailable;
     private static boolean warned;
     private static boolean compatWasEnabled;
     private static boolean configSeen;
@@ -311,7 +312,25 @@ public final class TfcVoxyBridge {
             return 2;
         }
     }
-    public static Object bakedModel(Object original) { Variant variant=BAKE.get(); return variant==null?original:variant.model; }
+    public static Object bakedModel(Object original) {
+        return bakedModel(null, original);
+    }
+
+    public static Object bakedModel(Object state, Object original) {
+        Variant variant = BAKE.get();
+        if (variant != null) return variant.model;
+        if (state == null || original == null || adapterUnavailable) return original;
+        try {
+            Adapter api = adapter(state.getClass().getClassLoader());
+            Object resolved = api.resolveStaticModel.invoke(null, state, original);
+            return resolved != null ? resolved : original;
+        } catch (ClassNotFoundException | NoSuchMethodException | LinkageError unavailable) {
+            adapterUnavailable = true;
+            return original;
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            return original;
+        }
+    }
     public static int tintMetadata(int layerMetadata) {
         return tintMetadata(layerMetadata,0);
     }
@@ -1676,12 +1695,13 @@ public final class TfcVoxyBridge {
         if(!warned){warned=true;LOG.warn("TFC seasonal LoDs could not complete an update; preserving existing geometry",failure);}
     }
 
-    private record Adapter(Method available,Method isLeaf,Method supports,Method normalize,Method level,Method evaluate,Method day,Method calendar,Method camera,Method requestClimate,Method tickClimate) {
+    private record Adapter(Method available,Method isLeaf,Method supports,Method normalize,Method level,Method evaluate,Method day,Method calendar,Method camera,Method requestClimate,Method tickClimate,Method resolveStaticModel) {
         Adapter(Class<?> type) throws ReflectiveOperationException {
             this(type.getMethod("available",ClassLoader.class),type.getMethod("isLeaf",Object.class),type.getMethod("supports",Object.class),type.getMethod("normalize",Object.class),type.getMethod("clientLevel"),
                     type.getMethod("evaluate",Object.class,int.class,int.class,int.class,Object.class,Object.class),
                     type.getMethod("calendarDay"),type.getMethod("calendarSnapshot"),type.getMethod("cameraChunk"),
-                    type.getMethod("requestClimate",Object.class,int.class,int.class),type.getMethod("tickClimate"));
+                    type.getMethod("requestClimate",Object.class,int.class,int.class),type.getMethod("tickClimate"),
+                    type.getMethod("resolveStaticModel",Object.class,Object.class));
         }
     }
     private record Cell(int state,int x,int z,int y) {}

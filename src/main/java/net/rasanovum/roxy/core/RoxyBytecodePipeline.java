@@ -56,7 +56,7 @@ public final class RoxyBytecodePipeline {
     private static final String MC_1_21_1_DISCONNECT = "disconnect(" + MINECRAFT_SCREEN + "Z)V";
     private static final String LAMBDA_METAFACTORY = "java/lang/invoke/LambdaMetafactory";
 
-    public static final String PIPELINE_VERSION = "phase4-1211-full-9";
+    public static final String PIPELINE_VERSION = "phase4-1211-full-10";
 
     private static final ThreadLocal<RoxyBytecodePipeline> ACTIVE_PIPELINE = new ThreadLocal<>();
 
@@ -412,6 +412,7 @@ public final class RoxyBytecodePipeline {
         String owner = reader.getClassName();
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         boolean[] patched = {false};
+        int[] coordHooks = {0};
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
@@ -440,10 +441,41 @@ public final class RoxyBytecodePipeline {
                                 null
                         );
                     }
+
+                    @Override
+                    public void visitMethodInsn(int opcode, String mOwner, String mName, String mDesc, boolean isInterface) {
+                        if (opcode == Opcodes.INVOKEINTERFACE
+                                && mOwner.equals("net/minecraft/world/level/ColorResolver")
+                                && mName.equals("getColor")
+                                && mDesc.equals("(Lnet/minecraft/world/level/biome/Biome;DD)I")) {
+                            super.visitInsn(Opcodes.POP2);
+                            super.visitInsn(Opcodes.POP2);
+                            super.visitVarInsn(Opcodes.ALOAD, 0);
+                            super.visitVarInsn(Opcodes.ALOAD, 1);
+                            super.visitMethodInsn(
+                                    Opcodes.INVOKESTATIC,
+                                    "net/rasanovum/roxy/bridge/RoxyModelTintBridge",
+                                    "sampleCoordX",
+                                    "(Ljava/lang/Object;Ljava/lang/Object;)D",
+                                    false
+                            );
+                            super.visitVarInsn(Opcodes.ALOAD, 0);
+                            super.visitVarInsn(Opcodes.ALOAD, 1);
+                            super.visitMethodInsn(
+                                    Opcodes.INVOKESTATIC,
+                                    "net/rasanovum/roxy/bridge/RoxyModelTintBridge",
+                                    "sampleCoordZ",
+                                    "(Ljava/lang/Object;Ljava/lang/Object;)D",
+                                    false
+                            );
+                            coordHooks[0]++;
+                        }
+                        super.visitMethodInsn(opcode, mOwner, mName, mDesc, isInterface);
+                    }
                 };
             }
         }, ClassReader.EXPAND_FRAMES);
-        if (!patched[0]) {
+        if (!patched[0] || coordHooks[0] != 1) {
             throw new IllegalStateException("Unsupported Voxy ModelFactory$2.getBlockTint layout");
         }
         return writer.toByteArray();

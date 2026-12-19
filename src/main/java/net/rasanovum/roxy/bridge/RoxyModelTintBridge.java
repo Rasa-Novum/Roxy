@@ -70,9 +70,13 @@ public final class RoxyModelTintBridge {
                 if (plan != null && plan.biomeIndex >= 0) effectiveIndex = plan.biomeIndex;
             }
             try {
-                return blockColor.getColor(state, level, pos, effectiveIndex);
+                BlockPos effectivePos = pos;
+                if (isVoxySyntheticGetter(level) && (effectivePos == null || BlockPos.ZERO.equals(effectivePos))) {
+                    effectivePos = sampleBlockPos();
+                }
+                return blockColor.getColor(state, level, effectivePos, effectiveIndex);
             } catch (RuntimeException exception) {
-                if (level != null && level.getClass().getName().startsWith("me.cortex.voxy.")) {
+                if (isVoxySyntheticGetter(level)) {
                     if (!tintFailureLogged) {
                         tintFailureLogged = true;
                         LOGGER.warn("Unable to evaluate tint color for {} (index {}); falling back to untinted", state, effectiveIndex, exception);
@@ -82,6 +86,36 @@ public final class RoxyModelTintBridge {
                 throw exception;
             }
         };
+    }
+
+    public static double sampleCoordX(Object context, Object pos) {
+        if (pos instanceof BlockPos blockPos && !BlockPos.ZERO.equals(blockPos)) {
+            return blockPos.getX();
+        }
+        return sampleBlockPos().getX();
+    }
+
+    public static double sampleCoordZ(Object context, Object pos) {
+        if (pos instanceof BlockPos blockPos && !BlockPos.ZERO.equals(blockPos)) {
+            return blockPos.getZ();
+        }
+        return sampleBlockPos().getZ();
+    }
+
+    private static boolean isVoxySyntheticGetter(Object level) {
+        return level != null && level.getClass().getName().startsWith("me.cortex.voxy.");
+    }
+
+    private static BlockPos sampleBlockPos() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft != null && minecraft.level != null && minecraft.gameRenderer != null) {
+            var camera = minecraft.gameRenderer.getMainCamera();
+            if (camera != null) {
+                BlockPos pos = camera.getBlockPosition();
+                if (pos != null) return pos.immutable();
+            }
+        }
+        return BlockPos.ZERO;
     }
 
     public static int tintSample(int abgr, int metadata) {
@@ -138,7 +172,7 @@ public final class RoxyModelTintBridge {
             }
         };
         try {
-            int colour = Minecraft.getInstance().getBlockColors().getColor(state, probe, BlockPos.ZERO, index);
+            int colour = Minecraft.getInstance().getBlockColors().getColor(state, probe, sampleBlockPos(), index);
             return new Tint(colour, dependent[0]);
         } catch (Error error) {
             throw error;
@@ -172,6 +206,7 @@ import net.rasanovum.roxy.util.RoxyReflection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -218,7 +253,8 @@ public final class RoxyModelTintBridge {
                         blockColorsType.getMethod("getColor", stateType, levelType, posType, int.class),
                         posType.getField("ZERO").get(null),
                         fluidStateType,
-                        emptyFluidState
+                        emptyFluidState,
+                        resolveCameraAccess(loader, minecraftType, posType)
                 );
             } catch (ReflectiveOperationException exception) {
                 throw new IllegalStateException("Unable to resolve Minecraft tint inspection API", exception);
@@ -298,6 +334,15 @@ public final class RoxyModelTintBridge {
                 if (isGetColor && args[0] != null) {
                     TintPlan plan = PLANS.get(args[0]);
                     if (plan != null && plan.biomeIndex >= 0) args[3] = plan.biomeIndex;
+                    if (isVoxySyntheticGetter(args[1])) {
+                        try {
+                            InspectAccess access = INSPECT_ACCESS.get(args[0].getClass());
+                            if (args[2] == null || args[2].equals(access.blockPosZero)) {
+                                args[2] = sampleBlockPos(access, access.minecraftInstance.invoke(null));
+                            }
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {
+                        }
+                    }
                 }
                 try {
                     return method.invoke(provider, args);
@@ -336,6 +381,73 @@ public final class RoxyModelTintBridge {
         //?}
     }
 
+    public static double sampleCoordX(Object context, Object pos) {
+        return sampleCoord(context, pos, true);
+    }
+
+    public static double sampleCoordZ(Object context, Object pos) {
+        return sampleCoord(context, pos, false);
+    }
+
+    private static double sampleCoord(Object context, Object pos, boolean axisX) {
+        Object hint = pos != null ? pos : context;
+        if (hint == null) return 0.0D;
+        try {
+            InspectAccess access = INSPECT_ACCESS.get(hint.getClass());
+            CameraAccess camera = access.camera;
+            Method axisMethod = axisX ? camera.getX : camera.getZ;
+            if (axisMethod == null) return 0.0D;
+            Object effectivePos = (pos != null && !pos.equals(access.blockPosZero))
+                    ? pos
+                    : sampleBlockPos(access, access.minecraftInstance.invoke(null));
+            if (effectivePos == null) return 0.0D;
+            return ((Number) axisMethod.invoke(effectivePos)).doubleValue();
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return 0.0D;
+        }
+    }
+
+    private static Object sampleBlockPos(InspectAccess access, Object minecraft) {
+        CameraAccess camera = access.camera;
+        if (minecraft == null || camera.levelField == null || camera.gameRendererField == null
+                || camera.getMainCamera == null || camera.getBlockPosition == null) {
+            return access.blockPosZero;
+        }
+        try {
+            if (camera.levelField.get(minecraft) == null) return access.blockPosZero;
+            Object gameRenderer = camera.gameRendererField.get(minecraft);
+            if (gameRenderer == null) return access.blockPosZero;
+            Object mainCamera = camera.getMainCamera.invoke(gameRenderer);
+            if (mainCamera == null) return access.blockPosZero;
+            Object pos = camera.getBlockPosition.invoke(mainCamera);
+            if (pos == null) return access.blockPosZero;
+            return camera.immutable != null ? camera.immutable.invoke(pos) : pos;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return access.blockPosZero;
+        }
+    }
+
+    private static CameraAccess resolveCameraAccess(ClassLoader loader, Class<?> minecraftType, Class<?> posType) {
+        try {
+            Class<?> gameRendererType = Class.forName("net.minecraft.client.renderer.GameRenderer", false, loader);
+            Class<?> cameraType = Class.forName("net.minecraft.client.Camera", false, loader);
+            Field levelField = RoxyReflection.findField(minecraftType, "level");
+            Field gameRendererField = RoxyReflection.findField(minecraftType, "gameRenderer");
+            Method getMainCamera = RoxyReflection.findMethod(gameRendererType, "getMainCamera");
+            Method getBlockPosition = RoxyReflection.findMethod(cameraType, "getBlockPosition");
+            Method getX = RoxyReflection.findMethod(posType, "getX");
+            Method getZ = RoxyReflection.findMethod(posType, "getZ");
+            Method immutable = null;
+            try {
+                immutable = RoxyReflection.findMethod(posType, "immutable");
+            } catch (NoSuchMethodException ignored) {
+            }
+            return new CameraAccess(levelField, gameRendererField, getMainCamera, getBlockPosition, getX, getZ, immutable);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return new CameraAccess(null, null, null, null, null, null, null);
+        }
+    }
+
     private static Tint inspectTint(Object state, int index) throws ReflectiveOperationException {
         InspectAccess access = INSPECT_ACCESS.get(state.getClass());
         Object minecraft = access.minecraftInstance.invoke(null);
@@ -347,7 +459,7 @@ public final class RoxyModelTintBridge {
                 (proxy, method, args) -> handleProbeCall(method, proxy, args, state, dependent, access)
         );
         try {
-            int colour = (int) access.getColor.invoke(colours, state, probe, access.blockPosZero, index);
+            int colour = (int) access.getColor.invoke(colours, state, probe, sampleBlockPos(access, minecraft), index);
             return new Tint(colour, dependent[0]);
         } catch (InvocationTargetException exception) {
             Throwable cause = exception.getTargetException();
@@ -430,7 +542,19 @@ public final class RoxyModelTintBridge {
             Method getColor,
             Object blockPosZero,
             Class<?> fluidStateType,
-            Object emptyFluidState
+            Object emptyFluidState,
+            CameraAccess camera
+    ) {
+    }
+
+    private record CameraAccess(
+            Field levelField,
+            Field gameRendererField,
+            Method getMainCamera,
+            Method getBlockPosition,
+            Method getX,
+            Method getZ,
+            Method immutable
     ) {
     }
 

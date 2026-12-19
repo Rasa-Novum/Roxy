@@ -2,6 +2,7 @@ package net.rasanovum.roxy.loader;
 
 import net.rasanovum.roxy.compat.RoxyCompatConfig;
 import net.rasanovum.roxy.core.RoxyInstanceLockPatch;
+import net.rasanovum.roxy.core.RoxyIrisBlockIdPatch;
 import net.rasanovum.roxy.core.RoxyIrisSamplerPatch;
 import net.rasanovum.roxy.core.RoxyPaletteCompatPatch;
 import org.objectweb.asm.AnnotationVisitor;
@@ -342,6 +343,8 @@ public final class RoxyBytecodeRemapper {
         registerPatch(map, RoxyIrisSamplerPatch.PIPELINE_DATA, RoxyIrisSamplerPatch::patch);
         registerPatch(map, RoxyIrisSamplerPatch.IRIS_UTIL, RoxyIrisSamplerPatch::patch);
         registerPatch(map, RoxyIrisSamplerPatch.VOXY_RENDER_SYSTEM, RoxyIrisSamplerPatch::patch);
+        registerPatch(map, RoxyIrisBlockIdPatch.MODEL_FACTORY, RoxyIrisBlockIdPatch::patch);
+        registerPatch(map, RoxyIrisBlockIdPatch.IRIS_RENDER_PIPELINE, RoxyIrisBlockIdPatch::patch);
         registerPatch(map, RoxyPaletteCompatPatch.WORLD_CONVERSION_FACTORY, RoxyPaletteCompatPatch::patch);
         registerPatch(map, VOXY_IRIS_SHADER_PATCH, RoxyBytecodeRemapper::patchVoxyGsonCompatibility);
         registerPatch(map, VOXY_CLIENT_INSTANCE, RoxyBytecodeRemapper::patchVoxyIntegratedServerWorldPath);
@@ -1914,8 +1917,10 @@ public final class RoxyBytecodeRemapper {
                         "net/rasanovum/roxy/compat/RoxyCreateStaticModelCompat", "wrap",
                         "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", false);
                 if (RoxyCompatConfig.tfcEnabled()) {
+                    method.visitVarInsn(Opcodes.ALOAD, 1);
+                    method.visitInsn(Opcodes.SWAP);
                     method.visitMethodInsn(Opcodes.INVOKESTATIC, "net/rasanovum/roxy/tfc/TfcVoxyBridge",
-                            "bakedModel", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+                            "bakedModel", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", false);
                 }
                 method.visitTypeInsn(Opcodes.CHECKCAST, BAKED_MODEL);
                 method.visitVarInsn(Opcodes.ASTORE, 3);
@@ -2104,6 +2109,7 @@ public final class RoxyBytecodeRemapper {
 
         String getBlockTintDesc = "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/ColorResolver;)I";
         int[] hooks = {0};
+        int[] coordHooks = {0};
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
@@ -2130,10 +2136,41 @@ public final class RoxyBytecodeRemapper {
                                 null
                         );
                     }
+
+                    @Override
+                    public void visitMethodInsn(int opcode, String mOwner, String mName, String mDesc, boolean isInterface) {
+                        if (opcode == Opcodes.INVOKEINTERFACE
+                                && mOwner.equals("net/minecraft/world/level/ColorResolver")
+                                && mName.equals("getColor")
+                                && mDesc.equals("(Lnet/minecraft/world/level/biome/Biome;DD)I")) {
+                            super.visitInsn(Opcodes.POP2);
+                            super.visitInsn(Opcodes.POP2);
+                            super.visitVarInsn(Opcodes.ALOAD, 0);
+                            super.visitVarInsn(Opcodes.ALOAD, 1);
+                            super.visitMethodInsn(
+                                    Opcodes.INVOKESTATIC,
+                                    "net/rasanovum/roxy/bridge/RoxyModelTintBridge",
+                                    "sampleCoordX",
+                                    "(Ljava/lang/Object;Ljava/lang/Object;)D",
+                                    false
+                            );
+                            super.visitVarInsn(Opcodes.ALOAD, 0);
+                            super.visitVarInsn(Opcodes.ALOAD, 1);
+                            super.visitMethodInsn(
+                                    Opcodes.INVOKESTATIC,
+                                    "net/rasanovum/roxy/bridge/RoxyModelTintBridge",
+                                    "sampleCoordZ",
+                                    "(Ljava/lang/Object;Ljava/lang/Object;)D",
+                                    false
+                            );
+                            coordHooks[0]++;
+                        }
+                        super.visitMethodInsn(opcode, mOwner, mName, mDesc, isInterface);
+                    }
                 };
             }
         }, ClassReader.EXPAND_FRAMES);
-        if (hooks[0] != 1) throw new IllegalStateException("Unsupported Voxy model color getter: " + owner);
+        if (hooks[0] != 1 || coordHooks[0] != 1) throw new IllegalStateException("Unsupported Voxy model color getter: " + owner);
         return writer.toByteArray();
     }
 
