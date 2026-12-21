@@ -115,7 +115,9 @@ public final class RoxyVoxyForge {
 
         //? if >=1.20.1 {
         private static void onRenderLevelStage(RenderLevelStageEvent event) {
-            RoxyPowerGridCompat.render(event);
+            if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+                RoxyPowerGridCompat.render(event);
+            }
         }
         //?}
     }

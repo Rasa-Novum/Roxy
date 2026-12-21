@@ -26,10 +26,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.util.LinkedHashSet;
 
 public final class RoxyPowerGridCompat {
     private static final Logger LOGGER = LoggerFactory.getLogger("Roxy");
-    private static final double CACHE_DISTANCE_SQUARED = 64.0 * 64.0;
     private static final double MAX_RENDER_DISTANCE_SQUARED = 1024.0 * 1024.0;
     private static final int STORE_VERSION = 1;
     private static final int MAX_TRACKED_WIRES = 8192;
@@ -38,6 +40,7 @@ public final class RoxyPowerGridCompat {
     private static final Map<UUID, Object> WIRES = new LinkedHashMap<>();
     private static final Map<UUID, Object> STORED_WIRES = new LinkedHashMap<>();
     private static final Map<UUID, Object> PENDING_WIRES = new LinkedHashMap<>();
+    private static final Set<UUID> LIVE_WIRES = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> DESTROYED_WIRES = ConcurrentHashMap.newKeySet();
     private static final Map<MethodKey, Method[]> METHOD_CACHE = new ConcurrentHashMap<>();
     private static final Map<FieldKey, Field> FIELD_CACHE = new ConcurrentHashMap<>();
@@ -61,6 +64,7 @@ public final class RoxyPowerGridCompat {
     private static boolean storeDirty;
     private static boolean writeInFlight;
     private static long nextWriteAttemptNanos;
+    private static long nextDebugLogNanos;
     private static boolean reflectionFailureReported;
 
     private RoxyPowerGridCompat() {
@@ -92,6 +96,7 @@ public final class RoxyPowerGridCompat {
             STORED_WIRES.clear();
             PENDING_WIRES.clear();
             DESTROYED_WIRES.clear();
+            LIVE_WIRES.clear();
             storeDirty = false;
             storePath = null;
             level = null;
@@ -115,6 +120,7 @@ public final class RoxyPowerGridCompat {
                 ensureLevelLocked(invoke(entity, "level"));
                 purgeDestroyedWiresLocked();
                 UUID uuid = (UUID) invoke(entity, "getUUID");
+                LIVE_WIRES.add(uuid);
                 WIRES.remove(uuid);
                 putBounded(PENDING_WIRES, uuid, entity);
             } catch (ReflectiveOperationException | RuntimeException exception) {
@@ -133,26 +139,26 @@ public final class RoxyPowerGridCompat {
                 ensureLevelLocked(entityLevel);
                 purgeDestroyedWiresLocked();
                 UUID uuid = (UUID) invoke(entity, "getUUID");
-                if (reason != null && Boolean.TRUE.equals(invoke(reason, "shouldDestroy"))) {
-                    removeWireLocked(uuid);
-                    return;
-                }
                 if (DESTROYED_WIRES.contains(uuid)) {
                     removeWireLocked(uuid);
                     return;
                 }
+                /*
                 Object player = field(minecraft, "player");
                 if (player == null || ((Number) invoke(entity, "distanceToSqr", player)).doubleValue() < CACHE_DISTANCE_SQUARED) {
                     removeWireLocked(uuid);
                     return;
                 }
+                 */
                 Object tag = saveTag(entity);
                 Object snapshot = snapshot(tag, entityLevel);
                 if (snapshot == null) return;
                 PENDING_WIRES.remove(uuid);
+                LIVE_WIRES.remove(uuid);
                 putBounded(STORED_WIRES, uuid, tag);
                 storeDirty = true;
                 putBounded(WIRES, uuid, snapshot);
+                LOGGER.debug("PowerGrid compat: cached wires {} with reason = {}", uuid, reason); //debug power lines not rendering
             } catch (ReflectiveOperationException | RuntimeException exception) {
                 reportReflectionFailure(exception);
             }
@@ -180,12 +186,11 @@ public final class RoxyPowerGridCompat {
 
     public static void render(Object event) {
         if (!enabled()) return;
-        List<Object> wiresSnapshot;
+        List<Map.Entry<UUID, Object>> wiresSnapshot;
         Object currentLevel;
         Object player;
         Object minecraft;
         try {
-            if (!invoke(event, "getStage").toString().endsWith("after_entities")) return;
             minecraft = minecraft();
             currentLevel = field(minecraft, "level");
             player = field(minecraft, "player");
@@ -194,7 +199,7 @@ public final class RoxyPowerGridCompat {
                 if (level != currentLevel) return;
                 purgeDestroyedWiresLocked();
                 if (WIRES.isEmpty()) return;
-                wiresSnapshot = new ArrayList<>(WIRES.values());
+                wiresSnapshot = new ArrayList<>(WIRES.entrySet());
             }
 
             Object camera = invoke(event, "getCamera");
@@ -205,6 +210,8 @@ public final class RoxyPowerGridCompat {
             double cameraZ = ((Number) field(cameraPosition, "z")).doubleValue();
             Object renderBuffers = invoke(minecraft, "renderBuffers");
             Object buffers = invoke(renderBuffers, "bufferSource");
+            Set<Object> usedRenderTypes = new LinkedHashSet<>();
+            Object trackingBuffers = trackingBufferSource(buffers, usedRenderTypes);
             //? if <=1.20.1 {
             /*float tick = ((Number) invoke(event, "getPartialTick")).floatValue();
             *///?} else {
@@ -214,13 +221,18 @@ public final class RoxyPowerGridCompat {
             Object dispatcher = invoke(minecraft, "getEntityRenderDispatcher");
             Object poseStack = invoke(event, "getPoseStack");
             Method render = method(dispatcher.getClass(), "render", 9);
+            int rendered = 0;
+            int culled = 0;
 
-            for (Object wire : wiresSnapshot) {
-                int id = ((Number) invoke(wire, "getId")).intValue();
-                if (invoke(currentLevel, "getEntity", id) == wire) continue;
+            for (Map.Entry<UUID, Object> entry : wiresSnapshot) {
+                if (LIVE_WIRES.contains(entry.getKey())) continue;
+                Object wire = entry.getValue();
                 double distance = ((Number) invoke(wire, "distanceToSqr", player)).doubleValue();
-                if (distance <= CACHE_DISTANCE_SQUARED || distance > MAX_RENDER_DISTANCE_SQUARED) continue;
-                if (frustum != null && !Boolean.TRUE.equals(invoke(frustum, "isVisible", invoke(wire, "getBoundingBox")))) continue;
+                if (distance > MAX_RENDER_DISTANCE_SQUARED) continue;
+                if (frustum != null && !Boolean.TRUE.equals(invoke(frustum, "isVisible", invoke(wire, "getBoundingBox")))) {
+                    culled++;
+                    continue;
+                };
                 render.invoke(
                         dispatcher,
                         wire,
@@ -230,9 +242,22 @@ public final class RoxyPowerGridCompat {
                         ((Number) invoke(wire, "getYRot")).floatValue(),
                         tick,
                         poseStack,
-                        buffers,
+                        trackingBuffers,
                         0x00F000F0
                 );
+                rendered++;
+            }
+            if (!usedRenderTypes.isEmpty()) {
+                Method endBatch = method(buffers.getClass(), "endBatch", 1);
+                for (Object renderType : usedRenderTypes) {
+                    endBatch.invoke(buffers, renderType);
+                }
+            }
+            long now = System.nanoTime();
+            if (now - nextDebugLogNanos >= 0L) {
+                nextDebugLogNanos = now + TimeUnit.SECONDS.toNanos(5L);
+                LOGGER.info("PowerGrid compat: cached={}, live={}, rendered={}, culled={}, renderTypes={}",
+                        wiresSnapshot.size(), LIVE_WIRES.size(), rendered, culled, usedRenderTypes.size());
             }
         } catch (ReflectiveOperationException | RuntimeException exception) {
             reportReflectionFailure(exception);
@@ -280,7 +305,8 @@ public final class RoxyPowerGridCompat {
                 putBounded(STORED_WIRES, entry.getKey(), saveTag(entry.getValue()));
                 iterator.remove();
                 changed = true;
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
+            } catch (ReflectiveOperationException | RuntimeException exception) {
+                LOGGER.debug("Failed to persist pending PowerGrid wire {}", entry.getKey(), exception);
             }
         }
         if (changed) storeDirty = true;
@@ -294,6 +320,7 @@ public final class RoxyPowerGridCompat {
         STORED_WIRES.clear();
         PENDING_WIRES.clear();
         DESTROYED_WIRES.clear();
+        LIVE_WIRES.clear();
         storeDirty = false;
         nextWriteAttemptNanos = 0L;
         reflectionFailureReported = false;
@@ -372,6 +399,7 @@ public final class RoxyPowerGridCompat {
     private static void removeWireLocked(UUID uuid) {
         WIRES.remove(uuid);
         PENDING_WIRES.remove(uuid);
+        LIVE_WIRES.remove(uuid);
         if (STORED_WIRES.remove(uuid) != null) storeDirty = true;
     }
 
@@ -512,5 +540,31 @@ public final class RoxyPowerGridCompat {
         if (reflectionFailureReported) return;
         reflectionFailureReported = true;
         LOGGER.warn("Roxy Power Grid compatibility encountered an error", exception);
+    }
+
+    private static Object trackingBufferSource(Object delegate, Set<Object> usedRenderTypes)
+        throws ClassNotFoundException {
+        ClassLoader loader = RoxyClassLoaders.findGameLoader(delegate.getClass().getClassLoader());
+        Class<?> multiBufferSource = Class.forName(
+                "net.minecraft.client.renderer.MultiBufferSource", false, loader
+        );
+
+        return Proxy.newProxyInstance(
+                loader,
+                new Class<?>[]{ multiBufferSource },
+                (proxy, method, args) -> {
+                    if (methodMatches(method, "getBuffer") && args != null && args.length == 1 && args[0] != null) {
+                        usedRenderTypes.add(args[0]);
+                    }
+                    try {
+                        return method.invoke(delegate, args);
+                    } catch (InvocationTargetException exception) {
+                        Throwable cause = exception.getCause();
+                        throw cause != null ? cause : exception;
+                    }
+                }
+        );
+
+
     }
 }
