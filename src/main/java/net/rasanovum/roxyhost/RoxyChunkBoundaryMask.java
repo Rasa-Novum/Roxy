@@ -32,6 +32,7 @@ public final class RoxyChunkBoundaryMask {
     private static final String NVIDIUM_RENDERER_GETTER = "me.cortex.nvidium.sodiumCompat.INvidiumWorldRendererGetter";
     private static final String NVIDIUM_WORLD_RENDERER = "me.cortex.nvidium.NvidiumWorldRenderer";
     private static final String NVIDIUM_SECTION_MANAGER = "me.cortex.nvidium.managers.SectionManager";
+    private static final float ACEDIUM_MASK_RADIUS = 1.0e9f;
     private static final Object ACEDIUM_LOCK = new Object();
 
     private static volatile Field managerField;
@@ -58,6 +59,7 @@ public final class RoxyChunkBoundaryMask {
     private final MethodHandle addPosition;
     private final MethodHandle removePosition;
     private final float clearDepth;
+    private boolean usingAcedium;
     private Field depthBuffer;
     private MethodHandle clearBuffer;
 
@@ -103,10 +105,15 @@ public final class RoxyChunkBoundaryMask {
 
     void syncFromManager(Object manager, Object viewport) throws Throwable {
         visible.clear();
-        if (manager != null && !collectAcediumVisible(manager) && manager instanceof RenderSectionManager sodiumManager) {
+        usingAcedium = manager != null && collectAcediumVisible(manager);
+        if (!usingAcedium && manager instanceof RenderSectionManager sodiumManager) {
             collectSodiumVisible(sodiumManager);
         }
         applyVisible(viewport);
+    }
+
+    public float maskRadius(float defaultRadius) {
+        return usingAcedium ? Math.max(defaultRadius, ACEDIUM_MASK_RADIUS) : defaultRadius;
     }
 
     private void collectSodiumVisible(RenderSectionManager manager) {

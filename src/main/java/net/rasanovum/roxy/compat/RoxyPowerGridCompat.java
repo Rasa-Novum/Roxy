@@ -33,6 +33,7 @@ import java.util.LinkedHashSet;
 public final class RoxyPowerGridCompat {
     private static final Logger LOGGER = LoggerFactory.getLogger("Roxy");
     private static final double MAX_RENDER_DISTANCE_SQUARED = 1024.0 * 1024.0;
+    private static final double MULTIPLAYER_DESTROY_DISTANCE_SQUARED = 32.0 * 32.0;
     private static final int STORE_VERSION = 1;
     private static final int MAX_TRACKED_WIRES = 8192;
     private static final long WRITE_RETRY_BACKOFF_NANOS = TimeUnit.SECONDS.toNanos(30L);
@@ -44,6 +45,8 @@ public final class RoxyPowerGridCompat {
     private static final Set<UUID> DESTROYED_WIRES = ConcurrentHashMap.newKeySet();
     private static final Map<MethodKey, Method[]> METHOD_CACHE = new ConcurrentHashMap<>();
     private static final Map<FieldKey, Field> FIELD_CACHE = new ConcurrentHashMap<>();
+    private static final long GHOST_GRACE_PERIOD_NANOS = TimeUnit.SECONDS.toNanos(3L);
+    private static final Map<UUID, Long> GHOST_CHECK_DEADLINES = new LinkedHashMap<>();
     private static final ExecutorService STORE_IO = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "Roxy PowerGrid wire store");
         thread.setDaemon(true);
@@ -97,6 +100,7 @@ public final class RoxyPowerGridCompat {
             PENDING_WIRES.clear();
             DESTROYED_WIRES.clear();
             LIVE_WIRES.clear();
+            GHOST_CHECK_DEADLINES.clear();
             storeDirty = false;
             storePath = null;
             level = null;
@@ -122,6 +126,7 @@ public final class RoxyPowerGridCompat {
                 UUID uuid = (UUID) invoke(entity, "getUUID");
                 LIVE_WIRES.add(uuid);
                 WIRES.remove(uuid);
+                GHOST_CHECK_DEADLINES.remove(uuid);
                 putBounded(PENDING_WIRES, uuid, entity);
             } catch (ReflectiveOperationException | RuntimeException exception) {
                 reportReflectionFailure(exception);
@@ -143,13 +148,10 @@ public final class RoxyPowerGridCompat {
                     removeWireLocked(uuid);
                     return;
                 }
-                /*
-                Object player = field(minecraft, "player");
-                if (player == null || ((Number) invoke(entity, "distanceToSqr", player)).doubleValue() < CACHE_DISTANCE_SQUARED) {
+                if (isLikelyMultiplayerDestroy(minecraft, entity, entityLevel)) {
                     removeWireLocked(uuid);
                     return;
                 }
-                 */
                 Object tag = saveTag(entity);
                 Object snapshot = snapshot(tag, entityLevel);
                 if (snapshot == null) return;
@@ -174,6 +176,7 @@ public final class RoxyPowerGridCompat {
                 ensureLevelLocked(currentLevel);
                 if (currentLevel == null) return;
                 purgeDestroyedWiresLocked();
+                pruneMultiplayerGhostsLocked(minecraft, currentLevel);
                 persistPendingLocked();
                 if (storeDirty && !writeInFlight && System.nanoTime() - nextWriteAttemptNanos >= 0L) {
                     scheduleWriteStoreLocked(false);
@@ -408,8 +411,39 @@ public final class RoxyPowerGridCompat {
             UUID uuid = iterator.next();
             WIRES.remove(uuid);
             PENDING_WIRES.remove(uuid);
+            LIVE_WIRES.remove(uuid);
             if (STORED_WIRES.remove(uuid) != null) storeDirty = true;
             iterator.remove();
+        }
+    }
+
+    private static void pruneMultiplayerGhostsLocked(Object minecraft, Object currentLevel)
+        throws ReflectiveOperationException {
+        if (invoke(minecraft, "getSingleplayerServer") != null || WIRES.isEmpty()) {
+            GHOST_CHECK_DEADLINES.clear();
+            return;
+        }
+        Object player = field(minecraft, "player");
+        if (player == null) return;
+
+        long now = System.nanoTime();
+        for (var iterator = WIRES.entrySet().iterator(); iterator.hasNext();) {
+            Map.Entry<UUID, Object> entry = iterator.next();
+            UUID uuid = entry.getKey();
+            if (LIVE_WIRES.contains(uuid) || !isCloseAndChunkLoaded(player, entry.getValue(), currentLevel)) {
+                GHOST_CHECK_DEADLINES.remove(uuid);
+                continue;
+            }
+            Long deadline = GHOST_CHECK_DEADLINES.get(uuid);
+            if (deadline == null) {
+                GHOST_CHECK_DEADLINES.put(uuid, now + GHOST_GRACE_PERIOD_NANOS);
+            } else if(now - deadline >= 0L) {
+                iterator.remove();
+                PENDING_WIRES.remove(uuid);
+                GHOST_CHECK_DEADLINES.remove(uuid);
+                if (STORED_WIRES.remove(uuid) != null) storeDirty = true;
+                LOGGER.debug("Power Grid compat: pruned missing wire {}", uuid);
+            }
         }
     }
 
@@ -566,5 +600,21 @@ public final class RoxyPowerGridCompat {
         );
 
 
+    }
+    private static boolean isLikelyMultiplayerDestroy(Object minecraft, Object entity, Object entityLevel)
+        throws ReflectiveOperationException {
+        if (invoke(minecraft, "getSingleplayerServer") != null) return false;
+        Object player = field(minecraft, "player");
+        if (player == null) return false;
+        return isCloseAndChunkLoaded(player, entity, entityLevel);
+    }
+
+    private static boolean isCloseAndChunkLoaded(Object player, Object entity, Object entityLevel)
+        throws ReflectiveOperationException {
+        double distanceSqr = ((Number) invoke(entity, "distanceToSqr", player)).doubleValue();
+        if (distanceSqr > MULTIPLAYER_DESTROY_DISTANCE_SQUARED) return false;
+        int chunkX = ((Number) invoke(entity, "getBlockX")).intValue() >> 4;
+        int chunkZ = ((Number) invoke(entity, "getBlockZ")).intValue() >> 4;
+        return Boolean.TRUE.equals(invoke(entityLevel, "hasChunk", chunkX, chunkZ));
     }
 }

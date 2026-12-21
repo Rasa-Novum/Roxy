@@ -18,6 +18,10 @@ public final class RoxyVertigoCompat {
     private static final Logger LOGGER = LoggerFactory.getLogger("Roxy");
     private static final String VERTIGO_API_CLASS = "builderb0y.vertigo.api.VertigoAPI";
     private static final String VERTIGO_CLIENT_EVENTS_CLASS = "builderb0y.vertigo.api.VertigoClientEvents";
+    private static final String VERTIGO_TRACKING_MANAGER_CLASS = "builderb0y.vertigo.TrackingManager";
+    private static final String VERTIGO_SECTION_TRACKING_MANAGER_CLASS = "builderb0y.vertigo.SectionTrackingManager";
+    private static final String VERTIGO_INSTALLED_PACKET_CLASS = "builderb0y.vertigo.networking.VertigoInstalledPacket";
+    private static final String CLIENT_PLAY_NETWORKING_CLASS = "net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking";
     private static final String CLIENT_TICK_EVENTS_CLASS = "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents";
     static final int MAX_INGEST_PER_TICK = 512;
     static final int PENDING_WAIT_TICKS = 4;
@@ -28,6 +32,8 @@ public final class RoxyVertigoCompat {
     private static volatile boolean listenersRegistered;
     private static final SectionTracker TRACKER = new SectionTracker();
     private static WeakReference<Object> trackedLevel = new WeakReference<>(null);
+    private static boolean observedVertigoActivity;
+    private static boolean loggedUpgrade;
     private static boolean loggedError;
 
     private RoxyVertigoCompat() {
@@ -44,10 +50,14 @@ public final class RoxyVertigoCompat {
             Object level = resolved.minecraftLevel.get(minecraft);
             syncLevel(level);
             if (level == null) return true;
-            Object player = resolved.minecraftPlayer.get(minecraft);
-            if (player == null) return true;
-            if (!Boolean.TRUE.equals(resolved.isTrackingSections.invoke(null, player))) return true;
             ensureListenersRegistered(resolved);
+            Object player = resolved.minecraftPlayer.get(minecraft);
+            if (player == null) return false;
+            boolean trackingSections = isTrackingSectionsOrUpgrade(resolved, player);
+            if (!trackingSections) {
+                if (!observedVertigoActivity) return true;
+                return TRACKER.shouldIngestFallback(sectionX, sectionY, sectionZ);
+            }
             boolean loaded = Boolean.TRUE.equals(resolved.isSectionLoaded.invoke(null, player, sectionX, sectionY, sectionZ));
             return TRACKER.shouldIngest(sectionX, sectionY, sectionZ, loaded);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
@@ -68,6 +78,7 @@ public final class RoxyVertigoCompat {
         Handles resolved = handles;
         if (resolved == null) {
             TRACKER.clear();
+            observedVertigoActivity = false;
             trackedLevel = new WeakReference<>(null);
             return;
         }
@@ -75,6 +86,7 @@ public final class RoxyVertigoCompat {
             Object minecraft = resolved.minecraftGetInstance.invoke(null);
             if (minecraft != null && Boolean.TRUE.equals(resolved.isSameThread.invoke(minecraft))) {
                 TRACKER.clear();
+                observedVertigoActivity = false;
                 trackedLevel = new WeakReference<>(null);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
@@ -88,8 +100,11 @@ public final class RoxyVertigoCompat {
             Object level = resolved.minecraftLevel.get(minecraft);
             syncLevel(level);
             if (level == null) return;
+            observedVertigoActivity = true;
             Object player = resolved.minecraftPlayer.get(minecraft);
-            if (player == null || !Boolean.TRUE.equals(resolved.isTrackingSections.invoke(null, player))) return;
+            if (player != null) {
+                isTrackingSectionsOrUpgrade(resolved, player);
+            }
             TRACKER.onSectionLoaded(sectionX, sectionY, sectionZ);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
             logOnce("Failed handling Vertigo section load for Voxy", exception);
@@ -103,9 +118,11 @@ public final class RoxyVertigoCompat {
             Object level = resolved.minecraftLevel.get(minecraft);
             syncLevel(level);
             if (level == null) return;
+            observedVertigoActivity = true;
             Object player = resolved.minecraftPlayer.get(minecraft);
-            if (player == null || !Boolean.TRUE.equals(resolved.isTrackingSections.invoke(null, player))) return;
-            boolean stillLoaded = Boolean.TRUE.equals(resolved.isSectionLoaded.invoke(null, player, sectionX, sectionY, sectionZ));
+            boolean tracking = player != null && isTrackingSectionsOrUpgrade(resolved, player);
+            boolean stillLoaded = !tracking
+                    || Boolean.TRUE.equals(resolved.isSectionLoaded.invoke(null, player, sectionX, sectionY, sectionZ));
             TRACKER.onSectionUnloaded(
                     sectionX,
                     sectionY,
@@ -122,22 +139,57 @@ public final class RoxyVertigoCompat {
         try {
             Object minecraft = resolved.minecraftGetInstance.invoke(null);
             if (minecraft == null || !Boolean.TRUE.equals(resolved.isSameThread.invoke(minecraft))) return;
+            ensureListenersRegistered(resolved);
             Object level = resolved.minecraftLevel.get(minecraft);
             syncLevel(level);
             if (level == null) return;
             Object player = resolved.minecraftPlayer.get(minecraft);
-            if (player == null || !Boolean.TRUE.equals(resolved.isTrackingSections.invoke(null, player))) {
+            if (player == null) return;
+            boolean trackingSections = isTrackingSectionsOrUpgrade(resolved, player);
+            if (!trackingSections && !observedVertigoActivity) {
                 TRACKER.clear();
                 return;
             }
-            ensureListenersRegistered(resolved);
             TRACKER.drainTick(
-                    (x, y, z) -> isSectionLoadedSafe(resolved, player, x, y, z),
+                    (x, y, z) -> !trackingSections || isSectionLoadedSafe(resolved, player, x, y, z),
                     (x, y, z) -> ingestSectionNow(resolved, level, x, y, z),
                     MAX_INGEST_PER_TICK
             );
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
             logOnce("Failed flushing Vertigo pending sections for Voxy", exception);
+        }
+    }
+
+    private static boolean isTrackingSectionsOrUpgrade(Handles resolved, Object player) throws ReflectiveOperationException {
+        if (Boolean.TRUE.equals(resolved.isTrackingSections.invoke(null, player))) {
+            return true;
+        }
+        boolean serverHasVertigo = observedVertigoActivity || canSendVertigoInstalled(resolved);
+        if (!serverHasVertigo) {
+            return false;
+        }
+        if (resolved.trackingManagerSet != null && resolved.sectionTrackingManagerCtor != null) {
+            try {
+                Object sectionManager = resolved.sectionTrackingManagerCtor.newInstance();
+                resolved.trackingManagerSet.invoke(null, player, sectionManager);
+                if (!loggedUpgrade) {
+                    loggedUpgrade = true;
+                    LOGGER.info("Upgraded Vertigo client TrackingManager to SectionTrackingManager for Voxy compatibility");
+                }
+                return Boolean.TRUE.equals(resolved.isTrackingSections.invoke(null, player));
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
+                logOnce("Failed to upgrade Vertigo client TrackingManager for Voxy compatibility", exception);
+            }
+        }
+        return false;
+    }
+
+    private static boolean canSendVertigoInstalled(Handles resolved) {
+        if (resolved.clientPlayCanSend == null || resolved.vertigoInstalledPacketId == null) return false;
+        try {
+            return Boolean.TRUE.equals(resolved.clientPlayCanSend.invoke(null, resolved.vertigoInstalledPacketId));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return false;
         }
     }
 
@@ -196,6 +248,7 @@ public final class RoxyVertigoCompat {
     private static void syncLevel(Object level) {
         if (level != trackedLevel.get()) {
             TRACKER.clear();
+            observedVertigoActivity = false;
             trackedLevel = new WeakReference<>(level);
         }
     }
@@ -237,6 +290,7 @@ public final class RoxyVertigoCompat {
                 ClassLoader gameLoader = vertigoApi.getClassLoader() != null ? vertigoApi.getClassLoader() : resolvedLoader;
                 cached = Handles.resolve(vertigoApi, gameLoader);
                 handles = cached;
+                ensureListenersRegistered(cached);
                 LOGGER.info("Enabled Roxy Vertigo section ingestion compatibility");
                 return cached;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
@@ -455,6 +509,12 @@ public final class RoxyVertigoCompat {
             return vertigoLoaded;
         }
 
+        boolean shouldIngestFallback(int x, int y, int z) {
+            long key = packSectionPos(x, y, z);
+            if (bypassing && bypassKey == key) return true;
+            return !unloadedSections.contains(key);
+        }
+
         void onSectionLoaded(int x, int y, int z) {
             long key = packSectionPos(x, y, z);
             unloadedSections.remove(key);
@@ -551,7 +611,11 @@ public final class RoxyVertigoCompat {
             Field voxyEnabledField,
             Field voxyIngestEnabledField,
             Method worldIdentifierOf,
-            Method rawIngest
+            Method rawIngest,
+            Method trackingManagerSet,
+            java.lang.reflect.Constructor<?> sectionTrackingManagerCtor,
+            Method clientPlayCanSend,
+            Object vertigoInstalledPacketId
     ) {
         private static Handles resolve(Class<?> vertigoApi, ClassLoader loader) throws ReflectiveOperationException {
             Method isTrackingSections = findMethodByArity(vertigoApi, "isTrackingSections", 1, false);
@@ -609,6 +673,42 @@ public final class RoxyVertigoCompat {
                     dataLayer
             );
 
+            Method trackingManagerSet = null;
+            java.lang.reflect.Constructor<?> sectionTrackingManagerCtor = null;
+            try {
+                Class<?> trackingManager = tryLoadClass(VERTIGO_TRACKING_MANAGER_CLASS, loader);
+                Class<?> sectionTrackingManager = tryLoadClass(VERTIGO_SECTION_TRACKING_MANAGER_CLASS, loader);
+                if (trackingManager != null && sectionTrackingManager != null) {
+                    trackingManagerSet = findMethodByArity(trackingManager, "set", 2, false);
+                    sectionTrackingManagerCtor = sectionTrackingManager.getDeclaredConstructor();
+                    sectionTrackingManagerCtor.setAccessible(true);
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                trackingManagerSet = null;
+                sectionTrackingManagerCtor = null;
+            }
+
+            Method clientPlayCanSend = null;
+            Object vertigoInstalledPacketId = null;
+            try {
+                Class<?> installedPacket = tryLoadClass(VERTIGO_INSTALLED_PACKET_CLASS, loader);
+                Class<?> clientPlayNetworking = tryLoadClass(CLIENT_PLAY_NETWORKING_CLASS, loader);
+                if (installedPacket != null && clientPlayNetworking != null) {
+                    Field packetIdField = installedPacket.getField("PACKET_ID");
+                    packetIdField.setAccessible(true);
+                    Object packetId = packetIdField.get(null);
+                    if (packetId != null) {
+                        Method canSend = clientPlayNetworking.getMethod("canSend", packetId.getClass());
+                        canSend.setAccessible(true);
+                        clientPlayCanSend = canSend;
+                        vertigoInstalledPacketId = packetId;
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                clientPlayCanSend = null;
+                vertigoInstalledPacketId = null;
+            }
+
             return new Handles(
                     loader,
                     isTrackingSections,
@@ -633,7 +733,11 @@ public final class RoxyVertigoCompat {
                     voxyEnabledField,
                     voxyIngestEnabledField,
                     worldIdentifierOf,
-                    rawIngest
+                    rawIngest,
+                    trackingManagerSet,
+                    sectionTrackingManagerCtor,
+                    clientPlayCanSend,
+                    vertigoInstalledPacketId
             );
         }
     }

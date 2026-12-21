@@ -496,7 +496,7 @@ public final class RoxyVoxyNodePatches {
         if (!reader.getClassName().equals(VOXY_CHUNK_BOUND_RENDERER)) return input;
         String helper = "net/rasanovum/roxyhost/RoxyChunkBoundaryMask";
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-        int[] matches = new int[2];
+        int[] matches = new int[3];
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
@@ -531,6 +531,21 @@ public final class RoxyVoxyNodePatches {
                             super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, helper, "sync", "(Ljava/lang/Object;)V", false);
                             matches[1]++;
                         }
+
+                        @Override
+                        public void visitMethodInsn(int opcode, String owner, String methodName, String methodDescriptor, boolean isInterface) {
+                            if (opcode == Opcodes.INVOKESTATIC
+                                    && owner.equals("org/lwjgl/system/MemoryUtil")
+                                    && methodName.equals("memPutFloat")
+                                    && methodDescriptor.equals("(JF)V")) {
+                                super.visitVarInsn(Opcodes.ALOAD, 0);
+                                super.visitFieldInsn(Opcodes.GETFIELD, VOXY_CHUNK_BOUND_RENDERER, "roxy$visibleMask", "L" + helper + ";");
+                                super.visitInsn(Opcodes.SWAP);
+                                super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, helper, "maskRadius", "(F)F", false);
+                                matches[2]++;
+                            }
+                            super.visitMethodInsn(opcode, owner, methodName, methodDescriptor, isInterface);
+                        }
                     };
                 }
                 return method;
@@ -542,7 +557,7 @@ public final class RoxyVoxyNodePatches {
                 super.visitEnd();
             }
         }, 0);
-        if (matches[0] != 1 || matches[1] != 1) throw new IllegalStateException("Unsupported Voxy chunk boundary renderer");
+        if (matches[0] != 1 || matches[1] != 1 || matches[2] != 1) throw new IllegalStateException("Unsupported Voxy chunk boundary renderer");
         return writer.toByteArray();
     }
 
