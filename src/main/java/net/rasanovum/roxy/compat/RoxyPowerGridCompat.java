@@ -68,7 +68,7 @@ public final class RoxyPowerGridCompat {
     private static boolean writeInFlight;
     private static long nextWriteAttemptNanos;
     private static long nextDebugLogNanos;
-    private static boolean reflectionFailureReported;
+    private static volatile boolean reflectionFailureReported;
 
     private RoxyPowerGridCompat() {
     }
@@ -324,6 +324,7 @@ public final class RoxyPowerGridCompat {
         PENDING_WIRES.clear();
         DESTROYED_WIRES.clear();
         LIVE_WIRES.clear();
+        GHOST_CHECK_DEADLINES.clear();
         storeDirty = false;
         nextWriteAttemptNanos = 0L;
         reflectionFailureReported = false;
@@ -347,7 +348,11 @@ public final class RoxyPowerGridCompat {
         if (storePath == null || !Files.isRegularFile(storePath)) return;
         ClassLoader loader = RoxyClassLoaders.findGameLoader(currentLevel.getClass().getClassLoader());
         Class<?> nbtIo = Class.forName("net.minecraft.nbt.NbtIo", false, loader);
+        //? if >=1.21.1 {
         Object root = staticInvoke(nbtIo, "read", storePath);
+        //?} else {
+        /*Object root = staticInvoke(nbtIo, "read", storePath.toFile());
+        *///?}
         if (root == null) return;
         if (((Number) invoke(root, "getInt", "Version")).intValue() != STORE_VERSION) {
             storeDirty = true;
@@ -382,7 +387,11 @@ public final class RoxyPowerGridCompat {
             try {
                 Path parent = targetPath.getParent();
                 if (parent != null) Files.createDirectories(parent);
+                //? if >=1.21.1 {
                 staticInvoke(Class.forName("net.minecraft.nbt.NbtIo", false, loader), "write", root, targetPath);
+                //?} else {
+                /*staticInvoke(Class.forName("net.minecraft.nbt.NbtIo", false, loader), "write", root, targetPath.toFile());
+                *///?}
             } catch (IOException | ReflectiveOperationException | RuntimeException exception) {
                 synchronized (STATE_LOCK) {
                     if (storePath == targetPath) {

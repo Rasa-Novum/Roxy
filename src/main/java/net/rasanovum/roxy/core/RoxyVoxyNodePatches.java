@@ -841,6 +841,19 @@ public final class RoxyVoxyNodePatches {
                 method.visitVarInsn(Opcodes.ISTORE, 12);
                 method.visitLabel(noScaling);
 
+                Label validWidth = new Label();
+                method.visitVarInsn(Opcodes.ILOAD, 11);
+                method.visitJumpInsn(Opcodes.IFGT, validWidth);
+                method.visitInsn(Opcodes.ACONST_NULL);
+                method.visitInsn(Opcodes.ARETURN);
+                method.visitLabel(validWidth);
+                Label validHeight = new Label();
+                method.visitVarInsn(Opcodes.ILOAD, 12);
+                method.visitJumpInsn(Opcodes.IFGT, validHeight);
+                method.visitInsn(Opcodes.ACONST_NULL);
+                method.visitInsn(Opcodes.ARETURN);
+                method.visitLabel(validHeight);
+
                 method.visitVarInsn(Opcodes.ALOAD, 8);
                 method.visitVarInsn(Opcodes.ALOAD, 1);
                 method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, SODIUM_CHUNK_RENDER_MATRICES, "projection", matrixDescriptor, false);

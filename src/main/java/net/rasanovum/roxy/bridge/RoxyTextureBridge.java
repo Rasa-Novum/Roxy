@@ -37,9 +37,16 @@ public final class RoxyTextureBridge {
             Object textureManager = minecraftClass.getMethod("getTextureManager").invoke(minecraft);
 
             Class<?> resourceLocationClass = Class.forName("net.minecraft.resources.ResourceLocation", false, minecraftLoader);
-            Object location = resourceLocationClass
+            Object location;
+            //? if >=1.21.1 {
+            location = resourceLocationClass
                     .getMethod("withDefaultNamespace", String.class)
                     .invoke(null, BLOCK_ATLAS);
+            //?} else {
+            /*location = resourceLocationClass
+                    .getConstructor(String.class, String.class)
+                    .newInstance("minecraft", BLOCK_ATLAS);
+            *///?}
             Object texture = textureManager.getClass()
                     .getMethod("getTexture", resourceLocationClass)
                     .invoke(textureManager, location);

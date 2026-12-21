@@ -4011,6 +4011,10 @@ public final class RoxyBytecodeRemapper {
         if (!reader.getClassName().equals(VOXY_LEVEL_RENDERER_MIXIN)) return input;
 
         int[] reloadOrderPatched = new int[1];
+        int[] createMethodCount = new int[1];
+        int[] createGuardPatched = new int[1];
+        int[] captureMethodCount = new int[1];
+        int[] worldObservationPatched = new int[1];
         ClassWriter writer = new RoxyClassWriter(reader, ClassWriter.COMPUTE_FRAMES);
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
@@ -4022,6 +4026,29 @@ public final class RoxyBytecodeRemapper {
                     String[] exceptions
             ) {
                 MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
+                if (name.equals("voxy$createRenderer")) {
+                    createMethodCount[0]++;
+                    if (!descriptor.equals("()V")) return method;
+                    createGuardPatched[0]++;
+                    return new MethodVisitor(Opcodes.ASM9, method) {
+                        @Override
+                        public void visitCode() {
+                            super.visitCode();
+                            Label createRenderer = new Label();
+                            super.visitVarInsn(Opcodes.ALOAD, 0);
+                            super.visitMethodInsn(
+                                    Opcodes.INVOKESTATIC,
+                                    ROXY_VOXY_RENDER_RELOAD_COMPAT,
+                                    "shouldCreateVoxyRenderer",
+                                    "(Ljava/lang/Object;)Z",
+                                    false
+                            );
+                            super.visitJumpInsn(Opcodes.IFNE, createRenderer);
+                            super.visitInsn(Opcodes.RETURN);
+                            super.visitLabel(createRenderer);
+                        }
+                    };
+                }
                 if (name.equals("voxy$reloadVoxyRenderer")
                         && descriptor.equals("(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V")) {
                     return new MethodVisitor(Opcodes.ASM9, method) {
@@ -4061,24 +4088,31 @@ public final class RoxyBytecodeRemapper {
                     };
                 }
                 if (!name.equals("voxy$captureSetWorld") || !descriptor.endsWith(")V")) return method;
+                captureMethodCount[0]++;
+                worldObservationPatched[0]++;
                 return new MethodVisitor(Opcodes.ASM9, method) {
                     @Override
                     public void visitCode() {
                         super.visitCode();
+                        super.visitVarInsn(Opcodes.ALOAD, 0);
                         super.visitVarInsn(Opcodes.ALOAD, 1);
                         super.visitMethodInsn(
                                 Opcodes.INVOKESTATIC,
-                                VOXY_RENDER_COMPAT,
-                                "observeWorld",
-                                "(Ljava/lang/Object;)V",
+                                ROXY_VOXY_RENDER_RELOAD_COMPAT,
+                                "observeWorldIfPrimary",
+                                "(Ljava/lang/Object;Ljava/lang/Object;)V",
                                 false
                         );
                     }
                 };
             }
         }, 0);
-        if (reloadOrderPatched[0] != 1) {
-            throw new IllegalStateException("Unsupported Voxy MixinLevelRenderer reload injection order");
+        if (reloadOrderPatched[0] != 1
+                || createMethodCount[0] != 1
+                || createGuardPatched[0] != 1
+                || captureMethodCount[0] != 1
+                || worldObservationPatched[0] != 1) {
+            throw new IllegalStateException("Unsupported Voxy MixinLevelRenderer lifecycle shape");
         }
         return writer.toByteArray();
     }
@@ -4266,6 +4300,19 @@ public final class RoxyBytecodeRemapper {
                 method.visitInsn(Opcodes.F2I);
                 method.visitVarInsn(Opcodes.ISTORE, 12);
                 method.visitLabel(noScaling);
+
+                Label validWidth = new Label();
+                method.visitVarInsn(Opcodes.ILOAD, 11);
+                method.visitJumpInsn(Opcodes.IFGT, validWidth);
+                method.visitInsn(Opcodes.ACONST_NULL);
+                method.visitInsn(Opcodes.ARETURN);
+                method.visitLabel(validWidth);
+                Label validHeight = new Label();
+                method.visitVarInsn(Opcodes.ILOAD, 12);
+                method.visitJumpInsn(Opcodes.IFGT, validHeight);
+                method.visitInsn(Opcodes.ACONST_NULL);
+                method.visitInsn(Opcodes.ARETURN);
+                method.visitLabel(validHeight);
 
                 method.visitVarInsn(Opcodes.ALOAD, 8);
                 method.visitVarInsn(Opcodes.ALOAD, 1);
@@ -4583,6 +4630,8 @@ public final class RoxyBytecodeRemapper {
                 );
                 method.visitVarInsn(Opcodes.ASTORE, 5);
                 method.visitLabel(render);
+                method.visitVarInsn(Opcodes.ALOAD, 5);
+                method.visitJumpInsn(Opcodes.IFNULL, done);
                 method.visitMethodInsn(
                         Opcodes.INVOKESTATIC,
                         "net/rasanovum/roxy/bridge/RoxyFramebufferBridge",
@@ -5247,6 +5296,16 @@ public final class RoxyBytecodeRemapper {
                         @Override
                         public void visitInsn(int opcode) {
                             sawZero = opcode == Opcodes.ICONST_0;
+                            if (opcode == Opcodes.RETURN || opcode == Opcodes.ATHROW) {
+                                super.visitVarInsn(Opcodes.ALOAD, 0);
+                                super.visitMethodInsn(
+                                        Opcodes.INVOKESTATIC,
+                                        "net/rasanovum/roxy/render/RoxyVoxyWorkDrain",
+                                        "endProduction",
+                                        "(Ljava/lang/Object;)V",
+                                        false
+                                );
+                            }
                             super.visitInsn(opcode);
                         }
 
@@ -5269,6 +5328,7 @@ public final class RoxyBytecodeRemapper {
 
                         @Override
                         public void visitJumpInsn(int opcode, Label label) {
+                            boolean clearOnCasFailure = false;
                             if (workCounterDecremented && opcode == Opcodes.IFNE && productionStart == null) {
                                 productionStart = label;
                                 workCounterDecremented = false;
@@ -5280,8 +5340,19 @@ public final class RoxyBytecodeRemapper {
                             if (publicationPending && opcode == Opcodes.IFNE) {
                                 publicationPending = false;
                                 publicationSuccess = label;
+                                clearOnCasFailure = true;
                             }
                             super.visitJumpInsn(opcode, label);
+                            if (clearOnCasFailure) {
+                                super.visitVarInsn(Opcodes.ALOAD, 0);
+                                super.visitMethodInsn(
+                                        Opcodes.INVOKESTATIC,
+                                        "net/rasanovum/roxy/render/RoxyVoxyWorkDrain",
+                                        "endProduction",
+                                        "(Ljava/lang/Object;)V",
+                                        false
+                                );
+                            }
                         }
 
                         @Override
@@ -5916,80 +5987,82 @@ public final class RoxyBytecodeRemapper {
                     };
                 }
                 if (!name.equals("processJob") || !descriptor.equals(processDescriptor)) return method;
-                return new MethodVisitor(Opcodes.ASM9, method) {
+                return new org.objectweb.asm.tree.MethodNode(Opcodes.ASM9, access, name, descriptor, signature, exceptions) {
                     @Override
-                    public void visitInsn(int opcode) {
-                        if (retryQueueAddPending && opcode == Opcodes.POP) {
-                            super.visitInsn(opcode);
-                            super.visitVarInsn(Opcodes.ALOAD, 0);
-                            super.visitVarInsn(Opcodes.ALOAD, 3);
-                            super.visitMethodInsn(
-                                    Opcodes.INVOKESTATIC,
-                                    VOXY_RENDER_COMPAT,
-                                    "recordRenderTaskRetry",
-                                    "(Ljava/lang/Object;Ljava/lang/Object;)V",
-                                    false
-                            );
-                            retryQueueAddPending = false;
-                            return;
-                        }
-                        if (opcode == Opcodes.ATHROW) {
-                            super.visitInsn(Opcodes.ICONST_1);
-                            super.visitMethodInsn(
-                                    Opcodes.INVOKESTATIC,
-                                    VOXY_RENDER_COMPAT,
-                                    "finishRenderTask",
-                                    "(Z)V",
-                                    false
-                            );
-                        } else if (opcode == Opcodes.RETURN) {
-                            super.visitInsn(Opcodes.ICONST_0);
-                            super.visitMethodInsn(
-                                    Opcodes.INVOKESTATIC,
-                                    VOXY_RENDER_COMPAT,
-                                    "finishRenderTask",
-                                    "(Z)V",
-                                    false
-                            );
+                    public void visitEnd() {
+                        boolean retryQueueAddPending = false;
+                        for (org.objectweb.asm.tree.AbstractInsnNode insn = instructions.getFirst(); insn != null; ) {
+                            org.objectweb.asm.tree.AbstractInsnNode next = insn.getNext();
+                            if (insn instanceof org.objectweb.asm.tree.MethodInsnNode call) {
+                                if (call.getOpcode() == Opcodes.INVOKEVIRTUAL
+                                        && call.owner.equals("java/util/concurrent/PriorityBlockingQueue")
+                                        && call.name.equals("poll")
+                                        && call.desc.equals("()Ljava/lang/Object;")) {
+                                    org.objectweb.asm.tree.InsnList hook = new org.objectweb.asm.tree.InsnList();
+                                    hook.add(new org.objectweb.asm.tree.InsnNode(Opcodes.DUP));
+                                    hook.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 0));
+                                    hook.add(new org.objectweb.asm.tree.InsnNode(Opcodes.SWAP));
+                                    hook.add(new org.objectweb.asm.tree.MethodInsnNode(
+                                            Opcodes.INVOKESTATIC,
+                                            VOXY_RENDER_COMPAT,
+                                            "beginRenderTask",
+                                            "(Ljava/lang/Object;Ljava/lang/Object;)V",
+                                            false
+                                    ));
+                                    instructions.insert(call, hook);
+                                } else if (call.getOpcode() == Opcodes.INVOKEVIRTUAL
+                                        && call.owner.equals("java/util/concurrent/PriorityBlockingQueue")
+                                        && call.name.equals("add")
+                                        && call.desc.equals("(Ljava/lang/Object;)Z")) {
+                                    retryQueueAddPending = true;
+                                }
+                            } else if (insn.getOpcode() == Opcodes.POP && retryQueueAddPending) {
+                                retryQueueAddPending = false;
+                                org.objectweb.asm.tree.InsnList hook = new org.objectweb.asm.tree.InsnList();
+                                hook.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 0));
+                                hook.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 3));
+                                hook.add(new org.objectweb.asm.tree.MethodInsnNode(
+                                        Opcodes.INVOKESTATIC,
+                                        VOXY_RENDER_COMPAT,
+                                        "recordRenderTaskRetry",
+                                        "(Ljava/lang/Object;Ljava/lang/Object;)V",
+                                        false
+                                ));
+                                instructions.insert(insn, hook);
+                            } else if (insn.getOpcode() == Opcodes.RETURN) {
+                                org.objectweb.asm.tree.InsnList hook = new org.objectweb.asm.tree.InsnList();
+                                hook.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_0));
+                                hook.add(new org.objectweb.asm.tree.MethodInsnNode(
+                                        Opcodes.INVOKESTATIC,
+                                        VOXY_RENDER_COMPAT,
+                                        "finishRenderTask",
+                                        "(Z)V",
+                                        false
+                                ));
+                                instructions.insertBefore(insn, hook);
                             }
-                            super.visitInsn(opcode);
+                            insn = next;
                         }
-
-                    @Override
-                    public void visitMethodInsn(
-                            int opcode,
-                            String owner,
-                            String methodName,
-                            String methodDescriptor,
-                            boolean isInterface
-                    ) {
-                        if (opcode == Opcodes.INVOKEVIRTUAL
-                                && owner.equals("java/util/concurrent/PriorityBlockingQueue")
-                                && methodName.equals("poll")
-                                && methodDescriptor.equals("()Ljava/lang/Object;")) {
-                            super.visitMethodInsn(opcode, owner, methodName, methodDescriptor, isInterface);
-                            visitInsn(Opcodes.DUP);
-                            visitVarInsn(Opcodes.ALOAD, 0);
-                            visitInsn(Opcodes.SWAP);
-                            visitMethodInsn(
+                        if (instructions.size() > 0) {
+                            org.objectweb.asm.tree.LabelNode tryStart = new org.objectweb.asm.tree.LabelNode();
+                            org.objectweb.asm.tree.LabelNode tryEnd = new org.objectweb.asm.tree.LabelNode();
+                            org.objectweb.asm.tree.LabelNode catchHandler = new org.objectweb.asm.tree.LabelNode();
+                            instructions.insert(tryStart);
+                            instructions.add(tryEnd);
+                            instructions.add(catchHandler);
+                            instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_1));
+                            instructions.add(new org.objectweb.asm.tree.MethodInsnNode(
                                     Opcodes.INVOKESTATIC,
                                     VOXY_RENDER_COMPAT,
-                                    "beginRenderTask",
-                                    "(Ljava/lang/Object;Ljava/lang/Object;)V",
+                                    "finishRenderTask",
+                                    "(Z)V",
                                     false
-                            );
-                        } else if (opcode == Opcodes.INVOKEVIRTUAL
-                                && owner.equals("java/util/concurrent/PriorityBlockingQueue")
-                                && methodName.equals("add")
-                                && methodDescriptor.equals("(Ljava/lang/Object;)Z")) {
-                            super.visitMethodInsn(opcode, owner, methodName, methodDescriptor, isInterface);
-                            retryQueueAddPending = true;
-                        } else {
-                            super.visitMethodInsn(opcode, owner, methodName, methodDescriptor, isInterface);
+                            ));
+                            instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ATHROW));
+                            tryCatchBlocks.add(new org.objectweb.asm.tree.TryCatchBlockNode(tryStart, tryEnd, catchHandler, null));
                         }
+                        accept(method);
                     }
-
-                    private boolean retryQueueAddPending;
                 };
             }
         }, 0);

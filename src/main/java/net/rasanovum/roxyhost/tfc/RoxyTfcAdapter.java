@@ -5,7 +5,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 //? if !forge {
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.client.renderer.block.model.BakedQuad;
@@ -472,13 +471,12 @@ public final class RoxyTfcAdapter {
             return containsDynamicModel(state, chosen, depth + 1);
         }
         if (model instanceof MultiPartBakedModel multiPart && multiPartSelectors != null) {
-            BitSet bits = multiPart.getSelectors(state);
             @SuppressWarnings("unchecked")
             List<Pair<Predicate<BlockState>, BakedModel>> list =
                     (List<Pair<Predicate<BlockState>, BakedModel>>) multiPartSelectors.get(multiPart);
-            if (bits == null || list == null) return false;
-            for (int i = bits.nextSetBit(0); i >= 0 && i < list.size(); i = bits.nextSetBit(i + 1)) {
-                if (containsDynamicModel(state, list.get(i).getRight(), depth + 1)) return true;
+            if (list == null) return false;
+            for (Pair<Predicate<BlockState>, BakedModel> pair : list) {
+                if (pair.getLeft().test(state) && containsDynamicModel(state, pair.getRight(), depth + 1)) return true;
             }
         }
         return false;
@@ -523,15 +521,15 @@ public final class RoxyTfcAdapter {
             return chosen == null ? model : resolveModelForPosition(state, chosen, pos, minecraft, depth + 1);
         }
         if (model instanceof MultiPartBakedModel multiPart && multiPartSelectors != null) {
-            BitSet bits = multiPart.getSelectors(state);
             @SuppressWarnings("unchecked")
             List<Pair<Predicate<BlockState>, BakedModel>> list =
                     (List<Pair<Predicate<BlockState>, BakedModel>>) multiPartSelectors.get(multiPart);
-            if (bits == null || list == null) return model;
+            if (list == null) return model;
             List<BakedModel> parts = new ArrayList<>();
             boolean changed = false;
-            for (int i = bits.nextSetBit(0); i >= 0 && i < list.size(); i = bits.nextSetBit(i + 1)) {
-                BakedModel originalPart = list.get(i).getRight();
+            for (Pair<Predicate<BlockState>, BakedModel> pair : list) {
+                if (!pair.getLeft().test(state)) continue;
+                BakedModel originalPart = pair.getRight();
                 BakedModel resolvedPart = resolveModelForPosition(state, originalPart, pos, minecraft, depth + 1);
                 if (resolvedPart != null) {
                     parts.add(resolvedPart);

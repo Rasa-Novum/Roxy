@@ -3,7 +3,6 @@ package net.rasanovum.roxy.fog;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.concurrent.ConcurrentHashMap;
 import net.rasanovum.roxy.compat.RoxyBetterFogCompat;
 import net.rasanovum.roxy.compat.RoxyFogModCompat;
 import net.rasanovum.roxy.util.RoxyClassLoaders;
@@ -21,7 +20,6 @@ public final class RoxyVoxyFogPatch {
     private static final String MINECRAFT_RENDER_SYSTEM = "com.mojang.blaze3d.systems.RenderSystem";
     private static final float NO_FOG = 1.0E9F;
     private static volatile int extendedFogMode;
-    private static final ConcurrentHashMap<Integer, ProgramUniforms> PROGRAM_UNIFORMS = new ConcurrentHashMap<>();
     private static final float[] terrainFogEnd = new float[4];
     private static final float[] terrainFogColour = new float[4];
     private static final float[] nativeTerrainFogColour = new float[4];
@@ -367,7 +365,6 @@ public final class RoxyVoxyFogPatch {
     public static void resetTerrainFog() {
         clearTerrainFog();
         normalFogShaderSupport = false;
-        PROGRAM_UNIFORMS.clear();
     }
 
     public static void resetTerrainFogLifecycle() {
@@ -448,13 +445,15 @@ public final class RoxyVoxyFogPatch {
 
     public static void uploadTerrainFog() {
         if (!normalFogShaderSupport) return;
-        ProgramUniforms uniforms = currentProgramUniforms();
-        if (uniforms == null) return;
-        if (uniforms.endLocation >= 0) {
-            GL33C.glUniform4f(uniforms.endLocation, terrainFogEnd[0], terrainFogEnd[1], terrainFogEnd[2], terrainFogEnd[3]);
+        int program = GL11.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
+        if (program <= 0) return;
+        int endLocation = GL20C.glGetUniformLocation(program, "roxyTerrainFogEnd");
+        if (endLocation >= 0) {
+            GL33C.glUniform4f(endLocation, terrainFogEnd[0], terrainFogEnd[1], terrainFogEnd[2], terrainFogEnd[3]);
         }
-        if (uniforms.colourLocation >= 0) {
-            GL33C.glUniform4f(uniforms.colourLocation, terrainFogColour[0], terrainFogColour[1], terrainFogColour[2], terrainFogColour[3]);
+        int colourLocation = GL20C.glGetUniformLocation(program, "roxyTerrainFogColour");
+        if (colourLocation >= 0) {
+            GL33C.glUniform4f(colourLocation, terrainFogColour[0], terrainFogColour[1], terrainFogColour[2], terrainFogColour[3]);
         }
     }
 
@@ -463,22 +462,12 @@ public final class RoxyVoxyFogPatch {
     }
 
     public static void uploadTerrainFogBlit() {
-        ProgramUniforms uniforms = currentProgramUniforms();
-        if (uniforms == null || uniforms.activeLocation < 0) return;
-        GL33C.glUniform1f(uniforms.activeLocation, terrainFogActive() ? 1.0F : 0.0F);
-    }
-
-    private static ProgramUniforms currentProgramUniforms() {
         int program = GL11.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
-        if (program <= 0) return null;
-        return PROGRAM_UNIFORMS.computeIfAbsent(program, id -> new ProgramUniforms(
-                GL20C.glGetUniformLocation(id, "roxyTerrainFogEnd"),
-                GL20C.glGetUniformLocation(id, "roxyTerrainFogColour"),
-                GL20C.glGetUniformLocation(id, "roxyTerrainFogActive")
-        ));
-    }
-
-    private record ProgramUniforms(int endLocation, int colourLocation, int activeLocation) {
+        if (program <= 0) return;
+        int activeLocation = GL20C.glGetUniformLocation(program, "roxyTerrainFogActive");
+        if (activeLocation >= 0) {
+            GL33C.glUniform1f(activeLocation, terrainFogActive() ? 1.0F : 0.0F);
+        }
     }
 
     public static void glUniform4f(int location, float x, float y, float z, float w) {

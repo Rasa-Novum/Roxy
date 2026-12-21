@@ -213,8 +213,9 @@ public final class TfcVoxyBridge {
                 List<Map.Entry<?,?>> entries=modelEntriesLocked(factory);
                 Map.Entry<?,?> newEntry=modelEntryForRequest(entries,request,candidate,plan.previous.modelEntryKey);
                 candidateEntryKey=newEntry==null?null:newEntry.getKey();
-                Map.Entry<?,?> oldEntry=entries.stream().filter(entry->entry.getKey()==plan.previous.modelEntryKey).findFirst().orElse(null);
+                Map.Entry<?,?> oldEntry=onlyEntryFor(entries,plan.previous.modelId);
                 if(newEntry==null || ((Number)newEntry.getValue()).intValue()!=candidate || oldEntry==null
+                        || oldEntry.getKey()!=plan.previous.modelEntryKey
                         || ((Number)oldEntry.getValue()).intValue()!=plan.previous.modelId
                         || newEntry.getKey()==oldEntry.getKey()
                         || factory.modelIdOwners.get(plan.previous.modelId)!=plan.previous)
@@ -1424,13 +1425,11 @@ public final class TfcVoxyBridge {
         if(!factory.enqueue.tryLock()){factory.recolorLockMisses++;return;}
         int request=plan.replacement.request,target=plan.previous.modelId;
         try {
-            List<Map.Entry<?,?>> entries=modelEntries(factory);
-            Map.Entry<?,?> previous=onlyEntryFor(entries,target);
-            if(previous==null || previous.getKey()!=plan.previous.modelEntryKey) {
+            if(plan.previous.modelEntryKey==null || factory.modelIdOwners.get(target)!=plan.previous) {
                 cancelRecolor(factory,plan);
                 return;
             }
-            if(entries.size()>=MAX_VOXY_MODEL_IDS) {
+            if(modelPaletteSize(factory)>=MAX_VOXY_MODEL_IDS) {
                 factory.recolorCapacityRejects++;
                 cancelRecolor(factory,plan);
                 return;
@@ -1635,6 +1634,11 @@ public final class TfcVoxyBridge {
         Field field=fields.get(name);
         if(field==null){field=object.getClass().getDeclaredField(name);field.setAccessible(true);fields.put(name,field);}
         field.set(object,value);
+    }
+    private static int modelPaletteSize(Factory factory) throws ReflectiveOperationException {
+        Object value=field(factory.owner,"modelTexture2id");
+        if(!(value instanceof Map<?,?> map))throw new IllegalStateException("Unexpected Voxy model palette");
+        return map.size();
     }
     private static List<Map.Entry<?,?>> modelEntries(Factory factory) throws ReflectiveOperationException {
         synchronized(factory.paletteLock) {
