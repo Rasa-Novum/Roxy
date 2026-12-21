@@ -25,14 +25,12 @@ You **require** an original [Voxy `0.2.16-beta+1.21.11` JAR](https://modrinth.co
 
 - Forge `>=47.4.28`
 - Embeddium `0.3.31`
-- Oculus `1.8.0` (optional)
 - Voxy `0.2.16-beta+1.21.11`
 
 ### Forge 1.19.2
 
 - Forge `>=43.5.2`
 - Embeddium `0.3.18.1`
-- Oculus `1.6.9a` (optional)
 - Voxy `0.2.16-beta+1.21.11`
 
 
@@ -91,12 +89,12 @@ Many major incompatibilities that are present with Voxy natively on Fabric will 
 
 AMD GPUs using Mesa on Linux may show terrain-shaped gaps in shader-rendered water because of Mesa's Hyper-Z depth compression. If you experience this, add `AMD_DEBUG=nohyperz` to the launcher's instance environment variables and restart the game.
 
-Please report any major incompatibilities or bugs, along with logs, on the [GitHub Issues](https://github.com/RasaNovum/Roxy/issues) page.
+Please report any major incompatibilities or bugs, along with logs, on the [GitHub Issues](https://github.com/Rasa-Novum/Roxy/issues) page.
 
-## Mac support
+## Mac Support
 
 Roxy supports macOS 15.4+ on Apple Silicon macs through [GLA](https://modrinth.com/mod/gla), which is a **required** dependency for mac users. In addition, you may find that [Slipstream](https://modrinth.com/mod/slipstream) improves your performance on mac and it is recommended to use both GLA and Slipstream alongside Roxy.
 
 ## License
 
-MIT. This does not relicense Voxy; Voxy remains All Rights Reserved and is not redistributed.
+Roxy is licensed under the [Responsive Source License (RSL)](https://github.com/Rasa-Novum/Roxy/LICENSE.md).
