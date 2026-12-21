@@ -264,6 +264,10 @@ public final class RoxyVoxyRenderPatch {
     ) {
         if (renderGenerationService == null || task == null || !created || position == Long.MIN_VALUE) return;
         synchronized (RENDER_LOCK) {
+            if (worldRetired || (activeRenderGenerationService != null
+                    && activeRenderGenerationService != renderGenerationService)) {
+                return;
+            }
             SERVICE_SEQUENCES.putIfAbsent(renderGenerationService, REPAIR_SEQUENCE.get());
             SERVICE_WORLDS.putIfAbsent(renderGenerationService, WORLD_GENERATION.get());
             if (TASK_EPOCHS.containsKey(task)) return;
@@ -355,6 +359,11 @@ public final class RoxyVoxyRenderPatch {
         long epoch = Long.MIN_VALUE;
         try {
             synchronized (RENDER_LOCK) {
+                if (worldRetired || (activeRenderGenerationService != null
+                        && activeRenderGenerationService != renderGenerationService)) {
+                    TASK_STAMP.set(new TaskStamp(renderGenerationService, Long.MIN_VALUE, sequence, world, null, null, epoch));
+                    return;
+                }
                 sequence = SERVICE_SEQUENCES.computeIfAbsent(
                         renderGenerationService,
                         ignored -> REPAIR_SEQUENCE.get()
@@ -462,6 +471,7 @@ public final class RoxyVoxyRenderPatch {
         TaskStamp taskStamp = TASK_STAMP.get();
         boolean discard;
         boolean requeue = false;
+        boolean notifyListeners = false;
         synchronized (PUBLICATION_LOCK) {
             synchronized (RENDER_LOCK) {
                 discard = !isCurrentTaskLocked(taskStamp) || !resultMatchesTask(taskStamp, result);
@@ -492,11 +502,7 @@ public final class RoxyVoxyRenderPatch {
             if (!discard) {
                 try {
                     ((Consumer<Object>) consumer).accept(result);
-                    if (taskStamp != null && !MESH_ACCEPTED_LISTENERS.isEmpty()) {
-                        for (LongConsumer listener : MESH_ACCEPTED_LISTENERS) {
-                            listener.accept(taskStamp.position);
-                        }
-                    }
+                    notifyListeners = taskStamp != null && !MESH_ACCEPTED_LISTENERS.isEmpty();
                 } catch (RuntimeException | Error exception) {
                     synchronized (RENDER_LOCK) {
                         retainFailedTaskLocked(taskStamp);
@@ -509,8 +515,16 @@ public final class RoxyVoxyRenderPatch {
                     }
                     if (completionRequeue) requeue(taskStamp);
                 }
-                return;
             }
+        }
+
+        if (!discard) {
+            if (notifyListeners) {
+                for (LongConsumer listener : MESH_ACCEPTED_LISTENERS) {
+                    listener.accept(taskStamp.position);
+                }
+            }
+            return;
         }
 
         free(result);

@@ -75,6 +75,7 @@ public final class RoxyFabricModReader {
         String modId = string(fabricMetadata, "id", "fabricmod");
         Path patched = Files.createTempFile("roxy-patched-" + modId + "-", ".jar");
         patched.toFile().deleteOnExit();
+        try {
         RoxyMappings mappings = RoxyMappings.load();
         java.util.Map<String, byte[]> remappedClasses = remapClasses(original, mappings, true);
         byte[] packMetadata = RoxyLocator.readOwnResource(RoxyLocator.ownModPaths(), "pack.mcmeta");
@@ -195,6 +196,10 @@ public final class RoxyFabricModReader {
             }
         }
         return patched;
+        } catch (IOException | RuntimeException exception) {
+            Files.deleteIfExists(patched);
+            throw exception;
+        }
     }
 
     private static boolean isVoxyMixinConfig(String name) {
@@ -388,11 +393,11 @@ public final class RoxyFabricModReader {
         String access = parts[0];
         if (!access.equals("accessible") && !access.equals("extendable") && !access.equals("mutable")) return;
         String type = parts[1];
-        String visibility = access.equals("mutable") ? "public-f" : "public";
+        String visibility = (access.equals("mutable") || access.equals("extendable")) ? "public-f" : "public";
         String owner = mapAccessClass(parts[2], namespace, mappings);
         if (isForgeStairState(type, owner, parts, namespace, mappings)) return;
         switch (type) {
-            case "class" -> output.append("public ").append(owner).append("\n");
+            case "class" -> output.append(visibility).append(' ').append(owner).append("\n");
             case "field" -> {
                 if (parts.length >= 5) {
                     String sourceDescriptor = parts[4];

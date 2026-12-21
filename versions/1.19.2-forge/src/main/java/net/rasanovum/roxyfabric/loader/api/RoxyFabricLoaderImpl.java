@@ -36,6 +36,7 @@ import java.util.zip.ZipFile;
 
 public final class RoxyFabricLoaderImpl implements FabricLoader {
     public static final RoxyFabricLoaderImpl INSTANCE = new RoxyFabricLoaderImpl();
+    private static final Map<Path, Path> JAR_ROOT_CACHE = new ConcurrentHashMap<>();
 
     private final Map<String, List<Object>> entrypointCache = new ConcurrentHashMap<>();
     private static boolean initialized;
@@ -217,19 +218,40 @@ public final class RoxyFabricLoaderImpl implements FabricLoader {
         if (Files.isDirectory(file)) return Files.newInputStream(file.resolve(name));
 
         ZipFile zip = new ZipFile(file.toFile());
-        var entry = zip.getEntry(name);
-        if (entry == null) {
-            zip.close();
-            return null;
-        }
-        InputStream input = zip.getInputStream(entry);
-        return new java.io.FilterInputStream(input) {
-            @Override
-            public void close() throws IOException {
-                super.close();
+        try {
+            var entry = zip.getEntry(name);
+            if (entry == null) {
                 zip.close();
+                return null;
             }
-        };
+            InputStream input = zip.getInputStream(entry);
+            return new java.io.FilterInputStream(input) {
+                @Override
+                public void close() throws IOException {
+                    try {
+                        super.close();
+                    } finally {
+                        zip.close();
+                    }
+                }
+            };
+        } catch (IOException | RuntimeException exception) {
+            zip.close();
+            throw exception;
+        }
+    }
+
+    private static Path resolveJarRoot(Path file) {
+        if (!Files.isRegularFile(file)) return file;
+        Path normalized = file.toAbsolutePath().normalize();
+        return JAR_ROOT_CACHE.computeIfAbsent(normalized, key -> {
+            try {
+                FileSystem fileSystem = FileSystems.newFileSystem(key, Map.of());
+                return fileSystem.getRootDirectories().iterator().next();
+            } catch (IOException ignored) {
+                return key;
+            }
+        });
     }
 
     @Override
@@ -283,14 +305,7 @@ public final class RoxyFabricLoaderImpl implements FabricLoader {
         @Override
         public List<Path> getRootPaths() {
             Path file = delegate.getModInfo().getOwningFile().getFile().getFilePath();
-            if (Files.isRegularFile(file)) {
-                try {
-                    FileSystem fileSystem = FileSystems.newFileSystem(file, Map.of());
-                    return List.of(fileSystem.getRootDirectories().iterator().next());
-                } catch (IOException ignored) {
-                }
-            }
-            return List.of(file);
+            return List.of(resolveJarRoot(file));
         }
     }
 
@@ -304,8 +319,7 @@ public final class RoxyFabricLoaderImpl implements FabricLoader {
         @Override
         public CustomValue getCustomValue(String key) {
             Object value = info.getModProperties().get(key);
-            String string = value == null ? "" : value.toString();
-            return () -> string;
+            return value == null ? null : new StringCustomValue(value.toString());
         }
     }
 
