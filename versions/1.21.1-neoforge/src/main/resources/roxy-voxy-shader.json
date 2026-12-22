@@ -12,6 +12,7 @@
         "tfc.RoxyTfcWorldGenMixin",
         "RoxyIrisReloadMixin",
         "RoxyIrisPipelineManagerMixin",
+        "RoxyMetalUpscalerDepthMixin",
         "RoxyLodEntityFrameMixin",
         "RoxyLodIrisShaderMixin",
         "RoxyLodIrisExtendedShaderMixin",

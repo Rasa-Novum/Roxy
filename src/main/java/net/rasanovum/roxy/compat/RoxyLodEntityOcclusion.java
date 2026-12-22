@@ -98,6 +98,7 @@ public final class RoxyLodEntityOcclusion {
     private static WeakReference<Object> viewSourceObject = new WeakReference<>(null);
     private static int stencilView;
     private static Frame frame;
+    private static DepthSnapshot depthSnapshot;
     private static boolean frameOpen;
     private static boolean warned;
     private static boolean captureLogged;
@@ -111,12 +112,14 @@ public final class RoxyLodEntityOcclusion {
             drainPendingDeletes();
             frameOpen = true;
             frame = null;
+            depthSnapshot = null;
         }
     }
 
     public static void reset() {
         synchronized (LOCK) {
             frame = null;
+            depthSnapshot = null;
             frameOpen = false;
             PROGRAMS.clear();
             if (stencilView != 0) {
@@ -201,6 +204,11 @@ public final class RoxyLodEntityOcclusion {
                 int width = vp.width.getInt(viewport);
                 int height = vp.height.getInt(viewport);
                 if (width <= 0 || height <= 0) return;
+
+                Matrix4f inverseProjection = new Matrix4f(voxyProjection).invert();
+                if (isFinite(inverseProjection)) {
+                    depthSnapshot = new DepthSnapshot(depthId, inverseProjection, reverseZ, zeroOne);
+                }
 
                 int stencil;
                 if (depthId == viewSource && depthTexture == viewSourceObject.get() && stencilView != 0) {
@@ -322,6 +330,20 @@ public final class RoxyLodEntityOcclusion {
         }
     }
 
+    public static DepthSnapshot currentDepthSnapshot() {
+        synchronized (LOCK) {
+            return depthSnapshot;
+        }
+    }
+
+    private static boolean isFinite(Matrix4f matrix) {
+        matrix.get(SCRATCH_VALUES);
+        for (float value : SCRATCH_VALUES) {
+            if (!Float.isFinite(value)) return false;
+        }
+        return true;
+    }
+
     private static int depthTexture() {
         synchronized (LOCK) {
             return frame == null ? 0 : frame.depthTexture;
@@ -426,6 +448,14 @@ public final class RoxyLodEntityOcclusion {
             Field vanillaProjection,
             Field width,
             Field height
+    ) {
+    }
+
+    public record DepthSnapshot(
+            int depthTexture,
+            Matrix4f inverseProjection,
+            boolean reverseZ,
+            boolean zeroToOne
     ) {
     }
 
