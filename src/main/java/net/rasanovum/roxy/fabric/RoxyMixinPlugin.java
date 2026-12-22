@@ -47,10 +47,16 @@ public final class RoxyMixinPlugin implements IMixinConfigPlugin {
                 || mixinClassName.endsWith(".RoxyIrisLevelRendererMixin")) {
             return platform.isModLoaded("iris");
         }
-        if (mixinClassName.endsWith(".RoxyLodEntityFrameMixin")
-                || mixinClassName.endsWith(".RoxyLodIrisShaderMixin")
+        if (mixinClassName.endsWith(".RoxyLodEntityFrameMixin")) {
+            return (platform.isModLoaded("iris") && platform.isModLoaded("create"))
+                    || platform.isModLoaded("metalupscaler");
+        }
+        if (mixinClassName.endsWith(".RoxyLodIrisShaderMixin")
                 || mixinClassName.endsWith(".RoxyLodIrisExtendedShaderMixin")) {
             return platform.isModLoaded("iris") && platform.isModLoaded("create");
+        }
+        if (mixinClassName.endsWith(".RoxyMetalUpscalerDepthMixin")) {
+            return platform.isModLoaded("metalupscaler");
         }
         if (mixinClassName.endsWith(".RoxyFogWeatherMixin")
                 || mixinClassName.endsWith(".RoxyFogDawnMixin")

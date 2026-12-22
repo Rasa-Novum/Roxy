@@ -17,6 +17,7 @@
     "RoxyCopycatsBlockEntityPacketMixin",
     "RoxyIrisReloadMixin",
     "RoxyIrisPipelineManagerMixin",
+    "RoxyMetalUpscalerDepthMixin",
     "RoxyIrisRenderTargetMixin",
     "RoxyIrisLevelRendererMixin",
     "RoxyLodEntityFrameMixin",
