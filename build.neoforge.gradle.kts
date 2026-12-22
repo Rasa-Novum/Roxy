@@ -81,6 +81,7 @@ sourceSets.named("main") {
         "net/rasanovum/roxy/client/RoxyMacOSWarningScreen.java",
         "net/rasanovum/roxy/client/RoxySodiumOptions.java",
         "net/rasanovum/roxy/client/RoxyVoxyOptions.java",
+        "net/rasanovum/roxy/mixin/RoxyChunkyFabricWorldMixin.java",
         "net/rasanovum/roxy/mixin/RoxyChunkyForgeWorldMixin.java",
         "net/rasanovum/roxy/mixin/RoxyEmbeddiumOptionsMixin.java",
         "net/rasanovum/roxy/mixin/RoxyEmbeddiumSectionMixin.java",

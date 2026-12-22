@@ -67,8 +67,10 @@ public final class RoxyPowerGridCompat {
     private static boolean storeDirty;
     private static boolean writeInFlight;
     private static long nextWriteAttemptNanos;
-    private static long nextDebugLogNanos;
     private static volatile boolean reflectionFailureReported;
+    private static ClassLoader cachedBufferLoader;
+    private static Object cachedTrackingProxy;
+    private static TrackingBufferHandler cachedTrackingHandler;
 
     private RoxyPowerGridCompat() {
     }
@@ -160,7 +162,7 @@ public final class RoxyPowerGridCompat {
                 putBounded(STORED_WIRES, uuid, tag);
                 storeDirty = true;
                 putBounded(WIRES, uuid, snapshot);
-                LOGGER.debug("PowerGrid compat: cached wires {} with reason = {}", uuid, reason); //debug power lines not rendering
+                LOGGER.debug("PowerGrid compat: cached wires {} with reason = {}", uuid, reason);
             } catch (ReflectiveOperationException | RuntimeException exception) {
                 reportReflectionFailure(exception);
             }
@@ -224,43 +226,37 @@ public final class RoxyPowerGridCompat {
             Object dispatcher = invoke(minecraft, "getEntityRenderDispatcher");
             Object poseStack = invoke(event, "getPoseStack");
             Method render = method(dispatcher.getClass(), "render", 9);
-            int rendered = 0;
-            int culled = 0;
 
-            for (Map.Entry<UUID, Object> entry : wiresSnapshot) {
-                if (LIVE_WIRES.contains(entry.getKey())) continue;
-                Object wire = entry.getValue();
-                double distance = ((Number) invoke(wire, "distanceToSqr", player)).doubleValue();
-                if (distance > MAX_RENDER_DISTANCE_SQUARED) continue;
-                if (frustum != null && !Boolean.TRUE.equals(invoke(frustum, "isVisible", invoke(wire, "getBoundingBox")))) {
-                    culled++;
-                    continue;
-                };
-                render.invoke(
-                        dispatcher,
-                        wire,
-                        ((Number) invoke(wire, "getX")).doubleValue() - cameraX,
-                        ((Number) invoke(wire, "getY")).doubleValue() - cameraY,
-                        ((Number) invoke(wire, "getZ")).doubleValue() - cameraZ,
-                        ((Number) invoke(wire, "getYRot")).floatValue(),
-                        tick,
-                        poseStack,
-                        trackingBuffers,
-                        0x00F000F0
-                );
-                rendered++;
+            try {
+                for (Map.Entry<UUID, Object> entry : wiresSnapshot) {
+                    if (LIVE_WIRES.contains(entry.getKey())) continue;
+                    Object wire = entry.getValue();
+                    double distance = ((Number) invoke(wire, "distanceToSqr", player)).doubleValue();
+                    if (distance > MAX_RENDER_DISTANCE_SQUARED) continue;
+                    if (frustum != null && !Boolean.TRUE.equals(invoke(frustum, "isVisible", invoke(wire, "getBoundingBox")))) {
+                        continue;
+                    }
+                    render.invoke(
+                            dispatcher,
+                            wire,
+                            ((Number) invoke(wire, "getX")).doubleValue() - cameraX,
+                            ((Number) invoke(wire, "getY")).doubleValue() - cameraY,
+                            ((Number) invoke(wire, "getZ")).doubleValue() - cameraZ,
+                            ((Number) invoke(wire, "getYRot")).floatValue(),
+                            tick,
+                            poseStack,
+                            trackingBuffers,
+                            0x00F000F0
+                    );
+                }
+            } finally {
+                if (cachedTrackingHandler != null) cachedTrackingHandler.clear();
             }
             if (!usedRenderTypes.isEmpty()) {
                 Method endBatch = method(buffers.getClass(), "endBatch", 1);
                 for (Object renderType : usedRenderTypes) {
                     endBatch.invoke(buffers, renderType);
                 }
-            }
-            long now = System.nanoTime();
-            if (now - nextDebugLogNanos >= 0L) {
-                nextDebugLogNanos = now + TimeUnit.SECONDS.toNanos(5L);
-                LOGGER.info("PowerGrid compat: cached={}, live={}, rendered={}, culled={}, renderTypes={}",
-                        wiresSnapshot.size(), LIVE_WIRES.size(), rendered, culled, usedRenderTypes.size());
             }
         } catch (ReflectiveOperationException | RuntimeException exception) {
             reportReflectionFailure(exception);
@@ -588,27 +584,50 @@ public final class RoxyPowerGridCompat {
     private static Object trackingBufferSource(Object delegate, Set<Object> usedRenderTypes)
         throws ClassNotFoundException {
         ClassLoader loader = RoxyClassLoaders.findGameLoader(delegate.getClass().getClassLoader());
-        Class<?> multiBufferSource = Class.forName(
-                "net.minecraft.client.renderer.MultiBufferSource", false, loader
-        );
+        if (cachedTrackingProxy == null || cachedBufferLoader != loader) {
+            Class<?> multiBufferSource = Class.forName(
+                    "net.minecraft.client.renderer.MultiBufferSource", false, loader
+            );
+            TrackingBufferHandler handler = new TrackingBufferHandler();
+            cachedTrackingProxy = Proxy.newProxyInstance(
+                    loader,
+                    new Class<?>[]{ multiBufferSource },
+                    handler
+            );
+            cachedTrackingHandler = handler;
+            cachedBufferLoader = loader;
+        }
+        cachedTrackingHandler.bind(delegate, usedRenderTypes);
+        return cachedTrackingProxy;
+    }
 
-        return Proxy.newProxyInstance(
-                loader,
-                new Class<?>[]{ multiBufferSource },
-                (proxy, method, args) -> {
-                    if (methodMatches(method, "getBuffer") && args != null && args.length == 1 && args[0] != null) {
-                        usedRenderTypes.add(args[0]);
-                    }
-                    try {
-                        return method.invoke(delegate, args);
-                    } catch (InvocationTargetException exception) {
-                        Throwable cause = exception.getCause();
-                        throw cause != null ? cause : exception;
-                    }
-                }
-        );
+    private static final class TrackingBufferHandler implements java.lang.reflect.InvocationHandler {
+        private Object delegate;
+        private Set<Object> usedRenderTypes;
 
+        void bind(Object delegate, Set<Object> usedRenderTypes) {
+            this.delegate = delegate;
+            this.usedRenderTypes = usedRenderTypes;
+        }
 
+        void clear() {
+            this.delegate = null;
+            this.usedRenderTypes = null;
+        }
+
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            if (methodMatches(method, "getBuffer") && args != null && args.length == 1 && args[0] != null) {
+                Set<Object> types = this.usedRenderTypes;
+                if (types != null) types.add(args[0]);
+            }
+            try {
+                return method.invoke(this.delegate, args);
+            } catch (InvocationTargetException exception) {
+                Throwable cause = exception.getCause();
+                throw cause != null ? cause : exception;
+            }
+        }
     }
     private static boolean isLikelyMultiplayerDestroy(Object minecraft, Object entity, Object entityLevel)
         throws ReflectiveOperationException {

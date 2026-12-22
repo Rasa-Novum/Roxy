@@ -65,7 +65,7 @@ public final class RoxyTerrainFogShader {
                         }
                         if (roxyTerrainFogColour.a > 0.0) {
                 #ifdef BETTER_SSAO
-                            vec3 roxyFogPoint = inverse(mat3(MV)) * rev3d(invProj, vec3(point, depth));
+                            vec3 roxyFogPoint = transpose(mat3(MV)) * rev3d(invProj, vec3(point, depth));
                 #else
                             vec3 roxyFogPoint = rev3d(invMVP, vec3(point, depth));
                 #endif

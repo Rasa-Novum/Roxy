@@ -38,7 +38,6 @@ public final class RoxyTfcAdapter {
     private static final Logger LOGGER = LoggerFactory.getLogger("Roxy");
     private static final ThreadLocal<Object> CLIMATE = new ThreadLocal<>();
     private static final ThreadLocal<long[]> CALENDAR = new ThreadLocal<>();
-    private static final java.util.Set<Block> LOGGED_FLUIDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static boolean attempted;
     private static boolean available;
     private static boolean colourProviderAttempted;
@@ -221,31 +220,6 @@ public final class RoxyTfcAdapter {
     public static boolean isLeaf(Object state) {
         return TfcCompatConfig.enabled() && available()
                 && state instanceof BlockState blockState && leafClass.isInstance(blockState.getBlock());
-    }
-
-    private static boolean isTfcTintedFluid(BlockState blockState) {
-        if (!RoxyFluidStateBridge.isFluidBlockState(blockState)) return false;
-        var fluidState = blockState.getFluidState();
-        if (fluidState.isEmpty()) return false;
-        var key = BuiltInRegistries.BLOCK.getKey(blockState.getBlock());
-        String namespace = key.getNamespace();
-        String path = key.getPath();
-        if ("minecraft".equals(namespace) && "water".equals(path)) return true;
-        return "tfc".equals(namespace) && path.contains("water");
-    }
-
-    private static int fluidTint(BlockState blockState, Minecraft minecraft, BlockPos position) {
-        var fluidState = blockState.getFluidState();
-        //? if forge {
-        /*int argb = net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions
-                .of(fluidState)
-                .getTintColor(fluidState, minecraft.level, position);
-        *///?} else {
-        int argb = net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions
-                .of(fluidState)
-                .getTintColor(fluidState, minecraft.level, position);
-        //?}
-        return argb & 0xFFFFFF;
     }
 
     public static boolean supports(Object state) {

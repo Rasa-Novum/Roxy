@@ -87,6 +87,7 @@ sourceSets.named("main") {
         "net/rasanovum/roxy/compat/RoxyCompatConfig.java",
         "net/rasanovum/roxy/compat/RoxyTerrainSlabsCompat.java",
         "net/rasanovum/roxy/mixin/RoxyBetterFogVoxyBridgeMixin.java",
+        "net/rasanovum/roxy/mixin/RoxyChunkyFabricWorldMixin.java",
         "net/rasanovum/roxy/mixin/RoxyChunkyNeoForgeWorldMixin.java",
         "net/rasanovum/roxy/mixin/RoxyCopycatsBlockEntityPacketMixin.java",
         "net/rasanovum/roxy/mixin/RoxyGPUBoosterConfigMixin.java",
