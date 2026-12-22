@@ -32,19 +32,34 @@ public final class RoxyVoxyRendererReloadCompat {
     private static volatile Accessors accessors;
     private static volatile boolean accessorsLookupAttempted;
     private static volatile boolean accessorsFailureLogged;
+    private static volatile WeakReference<Object> irisPipelineManager = new WeakReference<>(null);
+    private static volatile Method irisGetPipelineNullable;
     private static final AtomicLong LAST_FAILURE_AT = new AtomicLong();
 
     private RoxyVoxyRendererReloadCompat() {
     }
 
     public static void beginIrisReload() {
+        beginIrisTeardown(true);
+    }
+
+    public static void beginIrisPipelineDestroy(Object pipelineManager) {
+        if (pipelineManager != null) {
+            irisPipelineManager = new WeakReference<>(pipelineManager);
+        }
+        beginIrisTeardown(false);
+    }
+
+    private static void beginIrisTeardown(boolean explicitReload) {
         IrisReloadState existing = IRIS_RELOAD.get();
         if (existing != null) {
             existing.depth++;
             return;
         }
-        long generation = beginExplicitReloadGeneration();
-        PENDING.set(null);
+        long generation = explicitReload ? beginExplicitReloadGeneration() : RELOAD_GENERATION.get();
+        if (explicitReload) {
+            PENDING.set(null);
+        }
         Accessors current = getAccessors();
         if (current == null) return;
         Object world = null;
@@ -54,6 +69,14 @@ public final class RoxyVoxyRendererReloadCompat {
             world = minecraft == null ? null : current.level.get(minecraft);
             levelRenderer = minecraft == null ? null : current.levelRenderer.get(minecraft);
             if (world == null || levelRenderer == null) return;
+
+            if (!explicitReload) {
+                PendingReload pending = PENDING.get();
+                boolean hasPending = pending != null && pending.matches(levelRenderer, world);
+                Method getRenderSystem = levelRenderer.getClass().getMethod("voxy$getRenderSystem");
+                if (getRenderSystem.invoke(levelRenderer) == null && !hasPending) return;
+                PENDING.set(null);
+            }
 
             Method shutdownRenderer = levelRenderer.getClass().getMethod("voxy$shutdownRenderer");
             IRIS_RELOAD.set(new IrisReloadState(levelRenderer, world));
@@ -248,6 +271,7 @@ public final class RoxyVoxyRendererReloadCompat {
             long quietNanos = monotonicNow - pending.lastRequestedAtNanos;
             long deferredNanos = monotonicNow - pending.firstRequestedAtNanos;
             if (quietNanos < QUIET_INTERVAL_NANOS && deferredNanos < MAX_DEFER_NANOS) return;
+            if (isIrisPipelineDestroyed()) return;
 
             if (!PENDING.compareAndSet(pending, null)) return;
             try {
@@ -287,6 +311,21 @@ public final class RoxyVoxyRendererReloadCompat {
             if (shouldLogFailure()) {
                 LOGGER.warn("Unable to inspect deferred Voxy renderer reload state", cause);
             }
+        }
+    }
+
+    private static boolean isIrisPipelineDestroyed() {
+        Object manager = irisPipelineManager.get();
+        if (manager == null) return false;
+        try {
+            Method getPipelineNullable = irisGetPipelineNullable;
+            if (getPipelineNullable == null || getPipelineNullable.getDeclaringClass() != manager.getClass()) {
+                getPipelineNullable = manager.getClass().getMethod("getPipelineNullable");
+                irisGetPipelineNullable = getPipelineNullable;
+            }
+            return getPipelineNullable.invoke(manager) == null;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
+            return false;
         }
     }
 

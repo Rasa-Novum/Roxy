@@ -11,6 +11,7 @@
         "tfc.RoxyTfcIngestMixin",
         "tfc.RoxyTfcWorldGenMixin",
         "RoxyIrisReloadMixin",
+        "RoxyIrisPipelineManagerMixin",
         "RoxyLodEntityFrameMixin",
         "RoxyLodIrisShaderMixin",
         "RoxyLodIrisExtendedShaderMixin",

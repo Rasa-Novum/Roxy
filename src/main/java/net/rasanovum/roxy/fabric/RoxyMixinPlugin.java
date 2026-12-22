@@ -42,6 +42,7 @@ public final class RoxyMixinPlugin implements IMixinConfigPlugin {
             return platform.isModLoaded("reeses-sodium-options") && !platform.isModLoaded("embeddium");
         }
         if (mixinClassName.endsWith(".RoxyIrisReloadMixin")
+                || mixinClassName.endsWith(".RoxyIrisPipelineManagerMixin")
                 || mixinClassName.endsWith(".RoxyIrisRenderTargetMixin")
                 || mixinClassName.endsWith(".RoxyIrisLevelRendererMixin")) {
             return platform.isModLoaded("iris");

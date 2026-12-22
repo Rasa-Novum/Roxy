@@ -19,6 +19,7 @@
     "RoxyMinecraftLevelMixin",
     "RoxyCopycatsBlockEntityPacketMixin",
     "RoxyIrisReloadMixin",
+    "RoxyIrisPipelineManagerMixin",
     "RoxyIrisRenderTargetMixin",
     "RoxyIrisLevelRendererMixin",
     "RoxyLodEntityFrameMixin",
