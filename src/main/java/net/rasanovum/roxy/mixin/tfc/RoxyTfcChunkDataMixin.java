@@ -11,13 +11,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Pseudo
 @Mixin(targets = "net.dries007.tfc.world.chunkdata.ChunkData", remap = false)
 public abstract class RoxyTfcChunkDataMixin {
-    @Inject(method = "<clinit>", at = @At("RETURN"), remap = false)
+    @Inject(method = "<clinit>", at = @At("RETURN"), require = 0, remap = false)
     private static void roxy$installSnapshotHook(CallbackInfo callback) {
         RoxyTfcAdapter.snapshotHookInstalled();
     }
 
     @Inject(method = "get(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;)Lnet/dries007/tfc/world/chunkdata/ChunkData;",
-            at = @At("HEAD"), cancellable = true, remap = false)
+            at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     private static void roxy$climateSnapshot(CallbackInfoReturnable<Object> callback) {
         Object snapshot = RoxyTfcAdapter.scopedClimate();
         if (snapshot != null) callback.setReturnValue(snapshot);

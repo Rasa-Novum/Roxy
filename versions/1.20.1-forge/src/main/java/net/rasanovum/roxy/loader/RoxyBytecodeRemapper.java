@@ -6061,7 +6061,8 @@ public final class RoxyBytecodeRemapper {
         }
 
         private static String adaptMinecraftDisconnect(String reference, MixinMetadata metadata) {
-            if (metadata.targetOwner().equals(MINECRAFT) && reference.equals(NEWER_DISCONNECT)) {
+            if ((metadata.targetOwner().equals(MINECRAFT) || metadata.targetOwner().equals("net/minecraft/class_310"))
+                    && reference.equals(NEWER_DISCONNECT)) {
                 return MC_1_21_1_DISCONNECT;
             }
             return reference;
@@ -6118,7 +6119,7 @@ public final class RoxyBytecodeRemapper {
                         @Override
                         public AnnotationVisitor visitAnnotation(String annotation, boolean visible) {
                             if (!annotation.equals(SHADOW)) return null;
-                            MixinMember member = new MixinMember(false, descriptor, "");
+                            MixinMember member = new MixinMember(false, descriptor, "shadow$");
                             return shadowVisitor(member, () -> {
                                 metadata.fields.put(new MemberKey(name, descriptor), member);
                                 metadata.fieldsByName.put(name, member);
@@ -6133,7 +6134,7 @@ public final class RoxyBytecodeRemapper {
                         @Override
                         public AnnotationVisitor visitAnnotation(String annotation, boolean visible) {
                             if (annotation.equals(SHADOW)) {
-                                MixinMember member = new MixinMember(true, descriptor, "");
+                                MixinMember member = new MixinMember(true, descriptor, "shadow$");
                                 return shadowVisitor(member, () -> {
                                     metadata.methods.put(new MemberKey(name, descriptor), member);
                                     metadata.methodsByName.put(name, member);

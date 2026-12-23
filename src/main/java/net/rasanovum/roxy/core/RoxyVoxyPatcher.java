@@ -238,10 +238,7 @@ public final class RoxyVoxyPatcher {
                 continue;
             }
             String mixin = element.getAsString();
-            if (mixin.startsWith("chunky.")
-                    && (!request.chunkyLoaded()
-                            || request.profile().loaderKind() != RoxyTargetProfile.LoaderKind.FABRIC
-                            || request.profile().requiresJava17Lowering())) {
+            if (mixin.startsWith("chunky.")) {
                 continue;
             }
             filtered.add(element);

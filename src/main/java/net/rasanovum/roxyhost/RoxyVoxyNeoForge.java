@@ -1,11 +1,13 @@
 package net.rasanovum.roxyhost;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
@@ -18,6 +20,7 @@ import net.rasanovum.roxy.loader.RoxyFabricRuntime;
 import net.rasanovum.roxy.loader.RoxyCrashReportHeader;
 import net.rasanovum.roxy.client.RoxyClientWarnings;
 import net.rasanovum.roxy.tfc.TfcCompatConfig;
+import net.rasanovum.roxy.util.RoxyCompatLifecycle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,6 +33,7 @@ public final class RoxyVoxyNeoForge {
         RoxyCopycatsHost.register();
         RoxyCrashReportHeader.register();
         modBus.addListener(this::onClientSetup);
+        modBus.addListener(this::onRegisterClientReloadListeners);
         NeoForge.EVENT_BUS.addListener(this::onRegisterClientCommands);
         NeoForge.EVENT_BUS.addListener(this::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(this::onEntityLeaveLevel);
@@ -51,6 +55,10 @@ public final class RoxyVoxyNeoForge {
 
     private void onClientSetup(FMLClientSetupEvent event) {
         RoxyFabricRuntime.initializeFabricEntrypoints();
+    }
+
+    private void onRegisterClientReloadListeners(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((ResourceManagerReloadListener) manager -> RoxyCompatLifecycle.onResourceReload());
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

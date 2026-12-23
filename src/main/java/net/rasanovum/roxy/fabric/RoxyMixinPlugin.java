@@ -26,6 +26,9 @@ public final class RoxyMixinPlugin implements IMixinConfigPlugin {
             return true;
         }
         Platform platform = Platform.INSTANCE;
+        if (mixinClassName.endsWith(".RoxyChunkyFabricWorldMixin")) {
+            return RoxyBootstrapState.isVoxyLoaded() && platform.isModLoaded("chunky");
+        }
         if (!platform.isClientSide() || !RoxyBootstrapState.isVoxyLoaded()) {
             return false;
         }
@@ -75,9 +78,6 @@ public final class RoxyMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".RoxyChunksmithVoxyRadiusMixin")
                 || mixinClassName.endsWith(".RoxyChunksmithVoxyTargetMixin")) {
             return platform.isModLoaded("chunksmith");
-        }
-        if (mixinClassName.endsWith(".RoxyChunkyFabricWorldMixin")) {
-            return platform.isModLoaded("chunky");
         }
         if (mixinClassName.endsWith(".RoxyVoxyWorldgenSectionMixin")) {
             return platform.isModLoaded("voxyworldgenv2") || platform.isModLoaded("voxygen");

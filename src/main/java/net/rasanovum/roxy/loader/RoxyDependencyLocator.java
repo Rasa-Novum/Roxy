@@ -79,19 +79,22 @@ public final class RoxyDependencyLocator extends AbstractJarFileDependencyLocato
             if (containsForgifiedLoader(mod)) fabricLoader = true;
         }
         if (voxy == null) return mods;
+        if (fabricLoader) {
+            providedPackages.add("net/fabricmc/api");
+            providedPackages.add("net/fabricmc/loader/api");
+            providedPackages.add("net/fabricmc/loader/api/metadata");
+        }
         try {
-            if (!fabricLoader) {
-                try (InputStream input = RoxyDependencyLocator.class.getResourceAsStream("/META-INF/jars/roxy-fabric-stubs.jar")) {
-                    if (input == null) throw new IOException("Missing Fabric fallback stubs");
-                    Path extracted = extract(input, "roxy-fabric-stubs.jar");
+            try (InputStream input = RoxyDependencyLocator.class.getResourceAsStream("/META-INF/jars/roxy-fabric-stubs.jar")) {
+                if (input == null) throw new IOException("Missing Fabric fallback stubs");
+                Path extracted = extract(input, "roxy-fabric-stubs.jar");
+                try {
+                    Path remapped = remapStubs(extracted, providedPackages);
+                    if (remapped != null) mods.add(library(remapped));
+                } finally {
                     try {
-                        Path remapped = remapStubs(extracted, providedPackages);
-                        if (remapped != null) mods.add(library(remapped));
-                    } finally {
-                        try {
-                            Files.deleteIfExists(extracted);
-                        } catch (IOException ignored) {
-                        }
+                        Files.deleteIfExists(extracted);
+                    } catch (IOException ignored) {
                     }
                 }
             }
@@ -385,7 +388,7 @@ public final class RoxyDependencyLocator extends AbstractJarFileDependencyLocato
             providedModuleNames.addAll(jarModuleNames);
             return extracted;
         }
-        if (!hasClass && (hasPackageConflict || hasModuleConflict)) {
+        if (!hasClass && hasPackageConflict) {
             try {
                 Files.deleteIfExists(extracted);
             } catch (IOException ignored) {
@@ -448,6 +451,7 @@ public final class RoxyDependencyLocator extends AbstractJarFileDependencyLocato
         }
         if (!wroteClass && !wroteNative) return null;
         providedPackages.addAll(keptPackages);
+        if (!hasClass && wroteNative) providedPackages.addAll(jarPackages);
         return filtered;
     }
 
@@ -1196,7 +1200,7 @@ public final class RoxyDependencyLocator implements IDependencyLocator {
             providedModuleNames.addAll(jarModuleNames);
             return extracted;
         }
-        if (!hasClass && (hasPackageConflict || hasModuleConflict)) {
+        if (!hasClass && hasPackageConflict) {
             try {
                 Files.deleteIfExists(extracted);
             } catch (IOException ignored) {
@@ -1259,6 +1263,7 @@ public final class RoxyDependencyLocator implements IDependencyLocator {
         }
         if (!wroteClass && !wroteNative) return null;
         providedPackages.addAll(keptPackages);
+        if (!hasClass && wroteNative) providedPackages.addAll(jarPackages);
         return filtered;
     }
 

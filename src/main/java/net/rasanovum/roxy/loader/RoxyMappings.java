@@ -405,7 +405,22 @@ public final class RoxyMappings {
         return changed;
     }
 
+    private static final StackWalker CALLER_WALKER =
+            StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
     public static Class<?> runtimeClassForName(String name) throws ClassNotFoundException {
+        ClassLoader callerLoader = CALLER_WALKER.walk(frames -> frames
+                .map(StackWalker.StackFrame::getDeclaringClass)
+                .filter(c -> c != RoxyMappings.class)
+                .findFirst()
+                .map(Class::getClassLoader)
+                .orElse(null));
+        if (callerLoader != null) {
+            try {
+                return Class.forName(name, true, callerLoader);
+            } catch (ClassNotFoundException ignored) {
+            }
+        }
         return runtimeClassForName(name, true, RoxyMappings.class.getClassLoader());
     }
 
@@ -844,9 +859,14 @@ public final class RoxyMappings {
     }
 
     private static String uniqueGlobalName(Map<String, Set<String>> names, String name) {
+        if (!isIntermediaryMemberName(name)) return name;
         Set<String> matches = names.get(name);
         if (matches == null || matches.size() != 1) return name;
         return matches.iterator().next();
+    }
+
+    private static boolean isIntermediaryMemberName(String name) {
+        return name != null && (name.startsWith("method_") || name.startsWith("field_"));
     }
 
     public String mapInjectionReference(String reference, String defaultOwner) {

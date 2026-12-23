@@ -113,6 +113,9 @@ public final class RoxyIrisBlockIdBridge {
         Object blockProperties = getBlockProperties.invoke(idMap);
         if (blockProperties == null) return null;
         Class<?> mappingClass = tryLoad(pkg + ".shaderpack.materialmap.BlockMaterialMapping", loader);
+        if (mappingClass == null) {
+            mappingClass = tryLoad(pkg + ".block_rendering.BlockMaterialMapping", loader);
+        }
         if (mappingClass == null) return null;
         Method getTagEntries = findMethod(idMap.getClass(), "getTagEntries");
         Object tagEntries = getTagEntries != null ? getTagEntries.invoke(idMap) : null;
@@ -150,6 +153,9 @@ public final class RoxyIrisBlockIdBridge {
 
     private static Object readWorldRenderingBlockStateIds(ClassLoader loader, String pkg) throws ReflectiveOperationException {
         Class<?> settingsClass = tryLoad(pkg + ".shaderpack.materialmap.WorldRenderingSettings", loader);
+        if (settingsClass == null) {
+            settingsClass = tryLoad(pkg + ".block_rendering.BlockRenderingSettings", loader);
+        }
         if (settingsClass == null) return null;
         Field instanceField = findField(settingsClass, "INSTANCE");
         if (instanceField == null) return null;

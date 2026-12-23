@@ -53,9 +53,15 @@ final class RoxyFabricLoaderBridge implements FabricLoader {
         //? if forge {
         /*modId = RoxyFabricLoaderImpl.forgeId(modId);
         *///?}
+        if ("voxy".equals(modId)) return true;
         ModList modList = ModList.get();
-        return (modList != null && modList.isLoaded(modId))
-                || "voxy".equals(modId);
+        if (modList != null) return modList.isLoaded(modId);
+        //? if forge {
+        /*net.minecraftforge.fml.loading.LoadingModList loading = net.minecraftforge.fml.loading.LoadingModList.get();
+        *///?} else {
+        net.neoforged.fml.loading.LoadingModList loading = net.neoforged.fml.loading.LoadingModList.get();
+        //?}
+        return loading != null && loading.getModFileById(modId) != null;
     }
 
     @Override

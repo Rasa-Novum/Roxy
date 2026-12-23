@@ -5,7 +5,8 @@
   "plugin": "net.rasanovum.roxy.fabric.RoxyMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "RoxySystemReportMixin"
+    "RoxySystemReportMixin",
+    "RoxyChunkyFabricWorldMixin"
   ],
   "client": [
     "RoxyPackRepositoryMixin",

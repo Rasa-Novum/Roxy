@@ -15,7 +15,8 @@ import java.util.function.Supplier;
 public abstract class RoxyIrisSetupSamplersMixin {
     @WrapOperation(
             method = "createSetupComputes",
-            at = @At(value = "INVOKE", target = "Lnet/coderbot/iris/samplers/IrisSamplers;addRenderTargetSamplers(Lnet/coderbot/iris/gl/sampler/SamplerHolder;Ljava/util/function/Supplier;Lnet/coderbot/iris/rendertarget/RenderTargets;Z)V")
+            at = @At(value = "INVOKE", target = "Lnet/coderbot/iris/samplers/IrisSamplers;addRenderTargetSamplers(Lnet/coderbot/iris/gl/sampler/SamplerHolder;Ljava/util/function/Supplier;Lnet/coderbot/iris/rendertarget/RenderTargets;Z)V"),
+            require = 0
     )
     private void roxy$addVoxySamplers(@Coerce Object holder, Supplier<?> flipped, @Coerce Object targets,
                                        boolean fullscreen, Operation<Void> original) {

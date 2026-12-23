@@ -17,7 +17,7 @@ import java.util.Optional;
 public abstract class RoxyLodIrisShaderMixin {
     @Shadow @Final private String name;
 
-    @Inject(method = "getFragmentSource", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "getFragmentSource", at = @At("RETURN"), cancellable = true, require = 0)
     private void roxy$patchFragment(CallbackInfoReturnable<Optional<String>> callbackInfo) {
         callbackInfo.setReturnValue(callbackInfo.getReturnValue().map(source -> RoxyLodEntityShader.patchIris(name, source)));
     }

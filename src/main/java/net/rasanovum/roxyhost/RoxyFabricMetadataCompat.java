@@ -27,11 +27,12 @@ public final class RoxyFabricMetadataCompat {
     }
 
     public static Object getCustomValue(Object metadata, String key) {
+        Object value = invokeCustomValue(metadata, key);
+        if (value != null) return value;
         if ("commit".equals(key)) {
-            String commit = readCommit();
-            return stringValue(metadata, commit);
+            return stringValue(metadata, readCommit());
         }
-        return invokeCustomValue(metadata, key);
+        return null;
     }
 
     private static String readCommit() {
@@ -47,8 +48,8 @@ public final class RoxyFabricMetadataCompat {
     private static Object invokeCustomValue(Object metadata, String key) {
         if (metadata == null) return null;
         try {
-            Method method = metadata.getClass().getMethod("getCustomValue", String.class);
-            if (!method.trySetAccessible() && !method.canAccess(metadata)) return null;
+            Method method = findCustomValueMethod(metadata.getClass());
+            if (method == null) return null;
             return method.invoke(metadata, key);
         } catch (InvocationTargetException exception) {
             Throwable cause = exception.getCause();
@@ -58,6 +59,36 @@ public final class RoxyFabricMetadataCompat {
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             return null;
         }
+    }
+
+    private static Method findCustomValueMethod(Class<?> type) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            for (Class<?> iface : current.getInterfaces()) {
+                Method resolved = findInterfaceCustomValueMethod(iface);
+                if (resolved != null) return resolved;
+            }
+        }
+        try {
+            Method method = type.getMethod("getCustomValue", String.class);
+            if (method.trySetAccessible()) return method;
+            return method;
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
+    }
+
+    private static Method findInterfaceCustomValueMethod(Class<?> iface) {
+        if (java.lang.reflect.Modifier.isPublic(iface.getModifiers())) {
+            try {
+                return iface.getMethod("getCustomValue", String.class);
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        for (Class<?> parent : iface.getInterfaces()) {
+            Method resolved = findInterfaceCustomValueMethod(parent);
+            if (resolved != null) return resolved;
+        }
+        return null;
     }
 
     private static Object stringValue(Object metadata, String value) {
@@ -83,11 +114,8 @@ public final class RoxyFabricMetadataCompat {
 
     private static Class<?> customValueType(Object metadata) {
         if (metadata == null) return null;
-        try {
-            return metadata.getClass().getMethod("getCustomValue", String.class).getReturnType();
-        } catch (NoSuchMethodException ignored) {
-            return null;
-        }
+        Method method = findCustomValueMethod(metadata.getClass());
+        return method == null ? null : method.getReturnType();
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

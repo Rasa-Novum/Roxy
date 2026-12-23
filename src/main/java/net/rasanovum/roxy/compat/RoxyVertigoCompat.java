@@ -308,7 +308,6 @@ public final class RoxyVertigoCompat {
             listenersRegistered = true;
             try {
                 registerVertigoEvents(resolved);
-                registerClientTickEvent(resolved);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
                 LOGGER.warn("Failed to register Vertigo client section listeners for Voxy", exception);
             }

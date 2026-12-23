@@ -56,6 +56,11 @@ public final class RoxyVoxyForge {
             RoxyCompatLifecycle.registerWorldUnloadHook(RoxyModelTintBridge::clear);
             //? if >=1.20.1 {
             RoxyCompatLifecycle.registerWorldUnloadHook(RoxyPowerGridCompat::onWorldUnload);
+            net.rasanovum.roxy.patch.RoxyVoxyRenderPatch.registerMeshAcceptedListener(position -> {
+                if (TfcCompatConfig.enabled()) {
+                    net.rasanovum.roxy.tfc.TfcVoxyBridge.meshAccepted(position);
+                }
+            });
             //?}
             RoxyCompatLifecycle.registerResourceReloadHook(RoxyModelTintBridge::clear);
             IEventBus modBus = net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext.get().getModEventBus();

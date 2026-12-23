@@ -11,18 +11,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Pseudo
 @Mixin(targets = "net.dries007.tfc.util.calendar.Calendar", remap = false)
 public abstract class RoxyTfcCalendarMixin {
-    @Inject(method = "<clinit>", at = @At("RETURN"), remap = false)
+    @Inject(method = "<clinit>", at = @At("RETURN"), require = 0, remap = false)
     private static void roxy$installCalendarHook(CallbackInfo callback) {
         RoxyTfcAdapter.calendarHookInstalled();
     }
 
-    @Inject(method = "getCalendarTicks()J", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "getCalendarTicks()J", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     private void roxy$calendarTicks(CallbackInfoReturnable<Long> callback) {
         long[] snapshot = RoxyTfcAdapter.scopedCalendar();
         if (snapshot != null) callback.setReturnValue(snapshot[0]);
     }
 
-    @Inject(method = "getCalendarDaysInMonth()I", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "getCalendarDaysInMonth()I", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     private void roxy$calendarDays(CallbackInfoReturnable<Integer> callback) {
         long[] snapshot = RoxyTfcAdapter.scopedCalendar();
         if (snapshot != null) callback.setReturnValue((int) snapshot[1]);

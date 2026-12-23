@@ -16,7 +16,7 @@ public abstract class RoxyIrisPostprocessSamplersMixin {
     @WrapOperation(
             method = {"createProgram", "createComputes"},
             at = @At(value = "INVOKE", target = "Lnet/coderbot/iris/samplers/IrisSamplers;addRenderTargetSamplers(Lnet/coderbot/iris/gl/sampler/SamplerHolder;Ljava/util/function/Supplier;Lnet/coderbot/iris/rendertarget/RenderTargets;Z)V"),
-            require = 2
+            require = 0
     )
     private void roxy$addVoxySamplers(@Coerce Object holder, Supplier<?> flipped, @Coerce Object targets,
                                        boolean fullscreen, Operation<Void> original) {

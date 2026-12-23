@@ -106,9 +106,12 @@ public final class RoxyFabricLoaderImpl implements FabricLoader {
 
     @Override
     public boolean isModLoaded(String modId) {
+        if (modId == null) return false;
         modId = forgeId(modId);
         ModList modList = ModList.get();
-        return modList != null && modList.isLoaded(modId);
+        if (modList != null) return modList.isLoaded(modId);
+        net.minecraftforge.fml.loading.LoadingModList loading = net.minecraftforge.fml.loading.LoadingModList.get();
+        return loading != null && loading.getModFileById(modId) != null;
     }
 
     @Override

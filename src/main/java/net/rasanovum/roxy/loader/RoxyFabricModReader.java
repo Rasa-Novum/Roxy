@@ -60,6 +60,14 @@ public final class RoxyFabricModReader {
              InputStream input = zip.getInputStream(zip.getEntry("fabric.mod.json"))) {
             metadata = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
         }
+        if (targetsMinecraft2612(metadata)) {
+            IOException exception = new IOException(
+                    "Roxy skipped Voxy for Minecraft 26.1.2 (" + original.getFileName()
+                            + "). Replace it with Voxy 0.2.16-beta for Minecraft 1.21.11: "
+                            + "https://modrinth.com/mod/voxy/version/H3w2nVdU");
+            RoxyCrashReportHeader.rejected(original, exception);
+            throw exception;
+        }
         RoxyCrashReportHeader.patching(original);
         try {
             Path patched = patchJar(original, metadata);
@@ -69,6 +77,31 @@ public final class RoxyFabricModReader {
             RoxyCrashReportHeader.failed(exception);
             throw exception;
         }
+    }
+
+    private static boolean targetsMinecraft2612(JsonObject metadata) {
+        JsonObject depends = metadata.has("depends") && metadata.get("depends").isJsonObject()
+                ? metadata.getAsJsonObject("depends") : null;
+        if (depends == null) return false;
+        JsonElement minecraft = depends.get("minecraft");
+        if (minecraft == null) return false;
+        if (!minecraft.isJsonArray()) return isMinecraft2612Requirement(minecraft);
+        JsonArray requirements = minecraft.getAsJsonArray();
+        if (requirements.size() == 0) return false;
+        for (JsonElement element : requirements) {
+            if (!isMinecraft2612Requirement(element)) return false;
+        }
+        return true;
+    }
+
+    private static boolean isMinecraft2612Requirement(JsonElement requirement) {
+        if (!requirement.isJsonPrimitive() || !requirement.getAsJsonPrimitive().isString()) return false;
+        String value = requirement.getAsString().trim();
+        if (value.startsWith("26.1.")) return true;
+        return switch (value) {
+            case "26.1.2", "=26.1.2", "~26.1.2", "^26.1.2", ">=26.1.2" -> true;
+            default -> false;
+        };
     }
 
     private static Path patchJar(Path original, JsonObject fabricMetadata) throws IOException {
@@ -622,14 +655,19 @@ public final class RoxyFabricModReader implements IModFileReader {
         if (minecraft == null) return false;
         if (!minecraft.isJsonArray()) return isMinecraft2612Requirement(minecraft);
         JsonArray requirements = minecraft.getAsJsonArray();
-        return !requirements.isEmpty() && requirements.asList().stream()
-                .allMatch(RoxyFabricModReader::isMinecraft2612Requirement);
+        if (requirements.size() == 0) return false;
+        for (JsonElement element : requirements) {
+            if (!isMinecraft2612Requirement(element)) return false;
+        }
+        return true;
     }
 
     private static boolean isMinecraft2612Requirement(JsonElement requirement) {
         if (!requirement.isJsonPrimitive() || !requirement.getAsJsonPrimitive().isString()) return false;
-        return switch (requirement.getAsString().trim()) {
-            case "26.1.2", "=26.1.2", "~26.1.2", "^26.1.2" -> true;
+        String value = requirement.getAsString().trim();
+        if (value.startsWith("26.1.")) return true;
+        return switch (value) {
+            case "26.1.2", "=26.1.2", "~26.1.2", "^26.1.2", ">=26.1.2" -> true;
             default -> false;
         };
     }
@@ -751,18 +789,33 @@ public final class RoxyFabricModReader implements IModFileReader {
 
     private static byte[] filterUnsupportedClientMixins(byte[] input) {
         JsonObject config = JsonParser.parseString(new String(input, StandardCharsets.UTF_8)).getAsJsonObject();
-        JsonElement client = config.get("client");
-        if (client == null || !client.isJsonArray()) return input;
-
-        JsonArray filtered = new JsonArray();
-        for (JsonElement mixin : client.getAsJsonArray()) {
-            if (!mixin.isJsonPrimitive()
-                    || !isUnsupportedClientMixin(mixin.getAsString())) {
-                filtered.add(mixin);
+        boolean changed = false;
+        JsonElement common = config.get("mixins");
+        if (common != null && common.isJsonArray()) {
+            JsonArray filteredCommon = new JsonArray();
+            for (JsonElement mixin : common.getAsJsonArray()) {
+                if (!mixin.isJsonPrimitive() || !mixin.getAsString().equals("chunky.MixinFabricWorld")) {
+                    filteredCommon.add(mixin);
+                } else {
+                    changed = true;
+                }
             }
+            config.add("mixins", filteredCommon);
         }
-        config.add("client", filtered);
-        return config.toString().getBytes(StandardCharsets.UTF_8);
+        JsonElement client = config.get("client");
+        if (client != null && client.isJsonArray()) {
+            JsonArray filtered = new JsonArray();
+            for (JsonElement mixin : client.getAsJsonArray()) {
+                if (!mixin.isJsonPrimitive()
+                        || !isUnsupportedClientMixin(mixin.getAsString())) {
+                    filtered.add(mixin);
+                } else {
+                    changed = true;
+                }
+            }
+            config.add("client", filtered);
+        }
+        return changed ? config.toString().getBytes(StandardCharsets.UTF_8) : input;
     }
 
     private static boolean isUnsupportedClientMixin(String mixin) {
