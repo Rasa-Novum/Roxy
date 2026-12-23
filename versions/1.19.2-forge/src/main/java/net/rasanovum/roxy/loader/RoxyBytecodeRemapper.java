@@ -6461,9 +6461,10 @@ public final class RoxyBytecodeRemapper {
         public String mapFieldName(String owner, String name, String descriptor) {
             MixinMember shadow = metadata.fieldsByName.get(name);
             if (owner.equals(mixinClass) && shadow != null) {
-                String targetName = stripPrefix(name, shadow.prefix);
+                boolean hasPrefix = !shadow.prefix.isEmpty() && name.startsWith(shadow.prefix);
+                String targetName = hasPrefix ? name.substring(shadow.prefix.length()) : name;
                 String mapped = mappings.mapFieldName(metadata.targetOwner(), targetName, shadow.descriptor);
-                return shadow.prefix + mapped;
+                return hasPrefix ? shadow.prefix + mapped : mapped;
             }
             return mappings.mapFieldName(owner, name, descriptor);
         }
@@ -6472,9 +6473,10 @@ public final class RoxyBytecodeRemapper {
         public String mapMethodName(String owner, String name, String descriptor) {
             MixinMember shadow = metadata.methodsByName.get(name);
             if (owner.equals(mixinClass) && shadow != null) {
-                String targetName = stripPrefix(name, shadow.prefix);
+                boolean hasPrefix = !shadow.prefix.isEmpty() && name.startsWith(shadow.prefix);
+                String targetName = hasPrefix ? name.substring(shadow.prefix.length()) : name;
                 String mapped = mappings.mapMethodName(metadata.targetOwner(), targetName, shadow.descriptor);
-                return shadow.prefix + mapped;
+                return hasPrefix ? shadow.prefix + mapped : mapped;
             }
             return mappings.mapMethodName(owner, name, descriptor);
         }
@@ -6617,7 +6619,7 @@ public final class RoxyBytecodeRemapper {
                         @Override
                         public AnnotationVisitor visitAnnotation(String annotation, boolean visible) {
                             if (!annotation.equals(SHADOW)) return null;
-                            MixinMember member = new MixinMember(false, descriptor, "shadow$");
+                            MixinMember member = new MixinMember(false, descriptor, "");
                             return shadowVisitor(member, () -> {
                                 metadata.fields.put(new MemberKey(name, descriptor), member);
                                 metadata.fieldsByName.put(name, member);

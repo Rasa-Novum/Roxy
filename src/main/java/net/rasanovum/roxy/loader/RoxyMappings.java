@@ -866,7 +866,7 @@ public final class RoxyMappings {
     }
 
     private static boolean isIntermediaryMemberName(String name) {
-        return name != null && (name.startsWith("method_") || name.startsWith("field_"));
+        return name != null && (name.startsWith("field_") || name.startsWith("method_") || name.startsWith("comp_"));
     }
 
     public String mapInjectionReference(String reference, String defaultOwner) {
