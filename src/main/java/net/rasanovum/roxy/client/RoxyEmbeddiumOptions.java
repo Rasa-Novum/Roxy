@@ -375,7 +375,7 @@ public final class RoxyEmbeddiumOptions {
     }
 
     private static <T> OptionIdentifier<T> id(String path, Class<T> type) {
-        return OptionIdentifier.create(RegistryCompat.getLocation("roxy", path), type);
+        return OptionIdentifier.create(RegistryCompat.getLocation("roxy", path.toLowerCase(java.util.Locale.ROOT)), type);
     }
 
     private static boolean fogAvailable(boolean voxyAvailable) {
