@@ -155,48 +155,8 @@ dependencies {
     compileOnly(files(sodiumApiDirectory.map { it.file("sodium-api.jar") }).builtBy(extractSodiumCompileApi))
 }
 
-val prepareEmbeddedHostClasses = tasks.register("prepareEmbeddedHostClasses") {
-    dependsOn(tasks.named("compileJava"))
-    val classesRoot = layout.buildDirectory.dir("classes/java/main")
-    val outputDir = layout.buildDirectory.dir("roxy-embedded")
-    inputs.dir(classesRoot)
-    outputs.dir(outputDir)
-    doLast {
-        val root = classesRoot.get().asFile
-        val out = outputDir.get().asFile
-        out.deleteRecursively()
-        val embeddedDir = out.resolve("roxy/embedded")
-        embeddedDir.mkdirs()
-
-        val selected = fileTree(root) {
-            include("net/rasanovum/roxyhost/**/*.class")
-            include("net/rasanovum/roxy/client/RoxyClientWarnings*.class")
-            include("net/rasanovum/roxy/client/RoxyWarningScreen*.class")
-        }.files.sortedBy { it.relativeTo(root).invariantSeparatorsPath }
-
-        check(selected.isNotEmpty()) { "No embedded host classes found under ${root.absolutePath}" }
-        val usedNames = HashSet<String>()
-        val manifestLines = ArrayList<String>(selected.size)
-        for (file in selected) {
-            val rel = file.relativeTo(root).invariantSeparatorsPath
-            val simpleBin = file.name.removeSuffix(".class") + ".bin"
-            val binName = if (usedNames.add(simpleBin)) {
-                simpleBin
-            } else {
-                rel.removeSuffix(".class").replace('/', '_') + ".bin"
-            }
-            file.copyTo(embeddedDir.resolve(binName), overwrite = true)
-            manifestLines.add("$rel\troxy/embedded/$binName")
-        }
-        embeddedDir.resolve("manifest.txt").writeText(
-            manifestLines.joinToString("\n") + "\n",
-            Charsets.UTF_8
-        )
-    }
-}
-
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(generateRuntimeMappings, prepareEmbeddedHostClasses, prepareMacOsArm64Natives)
+    dependsOn(generateRuntimeMappings, prepareMacOsArm64Natives)
     includeEmptyDirs = false
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     val packFormat = project.property("deps.pack_format") as String
@@ -209,7 +169,6 @@ tasks.named<ProcessResources>("processResources") {
         expand("pack_format" to packFormat)
     }
     from(generateRuntimeMappings)
-    from(prepareEmbeddedHostClasses)
     from(prepareMacOsArm64Natives)
 }
 
@@ -225,9 +184,20 @@ val fabricStubsJar = tasks.register<Jar>("fabricStubsJar") {
     }
 }
 
+val embeddedHostJar = tasks.register<Jar>("embeddedHostJar") {
+    dependsOn(tasks.named("compileJava"))
+    archiveFileName.set("roxy-embedded-host.jar")
+    from(layout.buildDirectory.dir("classes/java/main")) {
+        include("net/rasanovum/roxyhost/**/*.class")
+        include("net/rasanovum/roxy/client/RoxyClientWarnings*.class")
+        include("net/rasanovum/roxy/client/RoxyWarningScreen*.class")
+    }
+}
+
 tasks.named<Jar>("jar") {
-    dependsOn(fabricStubsJar)
+    dependsOn(fabricStubsJar, embeddedHostJar)
     exclude("net/fabricmc/**")
+    from(embeddedHostJar.flatMap { it.archiveFile }) { into("roxy") }
     exclude("net/rasanovum/roxyhost/**")
     exclude("net/rasanovum/roxy/client/RoxyClientWarnings*.class")
     exclude("net/rasanovum/roxy/client/RoxyWarningScreen*.class")

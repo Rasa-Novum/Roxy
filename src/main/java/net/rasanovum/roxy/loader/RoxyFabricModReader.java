@@ -163,17 +163,20 @@ public final class RoxyFabricModReader {
                 output.closeEntry();
             }
 
-            byte[] embeddedIndex = readResource("roxy/embedded-classes.txt");
-            if (embeddedIndex == null) throw new IOException("Roxy: missing embedded class index");
-            for (String className : new String(embeddedIndex, StandardCharsets.UTF_8).lines().filter(line -> !line.isBlank()).toList()) {
-                if (!className.endsWith(".class")) throw new IOException("Roxy: invalid embedded class " + className);
-                String resource = "roxy/embedded/" + className.substring(0, className.length() - 6) + ".bin";
-                byte[] contents = readResource(resource);
-                if (contents == null) throw new IOException("Roxy: missing embedded host class " + className);
-                output.putNextEntry(new ZipEntry(className));
-                output.write(mappings.remapRuntime(contents));
-                output.closeEntry();
+            byte[] embeddedHostJar = readResource("roxy/roxy-embedded-host.jar");
+            if (embeddedHostJar == null) throw new IOException("Roxy: missing embedded host classes archive");
+            int embeddedCount = 0;
+            try (java.util.zip.ZipInputStream embeddedStream = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(embeddedHostJar))) {
+                ZipEntry hostEntry;
+                while ((hostEntry = embeddedStream.getNextEntry()) != null) {
+                    if (hostEntry.isDirectory() || !hostEntry.getName().endsWith(".class")) continue;
+                    output.putNextEntry(new ZipEntry(hostEntry.getName()));
+                    output.write(mappings.remapRuntime(embeddedStream.readAllBytes()));
+                    output.closeEntry();
+                    embeddedCount++;
+                }
             }
+            if (embeddedCount == 0) throw new IOException("Roxy: empty embedded host classes archive");
 
             output.putNextEntry(new ZipEntry("pack.mcmeta"));
             output.write(pack.toString().getBytes(StandardCharsets.UTF_8));
@@ -580,7 +583,7 @@ public final class RoxyFabricModReader implements IModFileReader {
     private static final String RELOCATED_JARS = "META-INF/roxy-jars/";
     private static final String SUPPLEMENTAL_SHADER_MIXIN = "roxy-voxy-shader.json";
     private static final String SUPPLEMENTAL_WORLDGEN_MIXIN = "roxy-voxy-worldgen.json";
-    private static final String EMBEDDED_MANIFEST = "roxy/embedded/manifest.txt";
+    private static final String EMBEDDED_HOST_JAR = "roxy/roxy-embedded-host.jar";
     private static final Set<String> UNSUPPORTED_1_21_1_CLIENT_MIXINS = Set.of(
             "minecraft.MixinBlockableEventLoop",
             "minecraft.MixinGPUSelect",
@@ -736,14 +739,10 @@ public final class RoxyFabricModReader implements IModFileReader {
                 output.closeEntry();
             }
 
-            for (Map.Entry<String, String> hostClass : loadEmbeddedHostClasses().entrySet()) {
-                byte[] contents = readResource(hostClass.getValue());
-                if (contents == null) {
-                    throw new IOException("Roxy: missing embedded host class " + hostClass.getKey());
-                }
+            for (Map.Entry<String, byte[]> hostClass : loadEmbeddedHostClasses().entrySet()) {
                 if (writtenEntries.add(hostClass.getKey())) {
                     output.putNextEntry(new ZipEntry(hostClass.getKey()));
-                    output.write(contents);
+                    output.write(hostClass.getValue());
                     output.closeEntry();
                 }
             }
@@ -851,23 +850,21 @@ public final class RoxyFabricModReader implements IModFileReader {
         return config.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private static Map<String, String> loadEmbeddedHostClasses() throws IOException {
-        byte[] manifestBytes = readResource(EMBEDDED_MANIFEST);
-        if (manifestBytes == null) {
-            throw new IOException("Roxy: missing embedded host class manifest " + EMBEDDED_MANIFEST);
+    private static Map<String, byte[]> loadEmbeddedHostClasses() throws IOException {
+        byte[] jarBytes = readResource(EMBEDDED_HOST_JAR);
+        if (jarBytes == null) {
+            throw new IOException("Roxy: missing embedded host class archive " + EMBEDDED_HOST_JAR);
         }
-        Map<String, String> entries = new java.util.LinkedHashMap<>();
-        String content = new String(manifestBytes, StandardCharsets.UTF_8);
-        for (String line : content.split("\\R")) {
-            if (line.isBlank()) continue;
-            int tab = line.indexOf('\t');
-            if (tab <= 0 || tab >= line.length() - 1) {
-                throw new IOException("Roxy: malformed embedded host manifest line: " + line);
+        Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+        try (java.util.zip.ZipInputStream stream = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(jarBytes))) {
+            ZipEntry entry;
+            while ((entry = stream.getNextEntry()) != null) {
+                if (entry.isDirectory() || !entry.getName().endsWith(".class")) continue;
+                entries.put(entry.getName(), stream.readAllBytes());
             }
-            entries.put(line.substring(0, tab), line.substring(tab + 1));
         }
         if (entries.isEmpty()) {
-            throw new IOException("Roxy: empty embedded host class manifest " + EMBEDDED_MANIFEST);
+            throw new IOException("Roxy: empty embedded host class archive " + EMBEDDED_HOST_JAR);
         }
         return entries;
     }

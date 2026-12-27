@@ -3,12 +3,11 @@ package net.rasanovum.roxy.bridge;
 //? if fabric {
 /*import net.minecraft.client.renderer.RenderType;
 *///?}
+import net.rasanovum.roxy.util.RoxyReflection;
 import org.lwjgl.system.MemoryUtil;
 
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -32,7 +31,7 @@ public final class RoxyTextureTintBridge {
                     buffer.getClass(),
                     bufferType -> resolveAccessors(textures.getClass(), bufferType)
             );
-            a.upload.invokeExact(darkened, (Object) textures, buffer);
+            a.upload.invoke(null, darkened, textures, buffer);
             //? if fabric {
             /*if (layer == RenderType.translucent()) return;
             *///?} else {
@@ -47,19 +46,19 @@ public final class RoxyTextureTintBridge {
                 if (texture == null) {
                     throw new IllegalStateException("Unsupported Voxy model face data");
                 }
-                if ((int) a.width.invokeExact(texture) != 16 || (int) a.height.invokeExact(texture) != 16) {
+                if ((int) a.width.invoke(texture) != 16 || (int) a.height.invoke(texture) != 16) {
                     throw new IllegalStateException("Unsupported Voxy model face size");
                 }
-                int[] colour = (int[]) a.colour.invokeExact(texture);
-                int[] depth = (int[]) a.depth.invokeExact(texture);
+                int[] colour = (int[]) a.colour.invoke(texture);
+                int[] depth = (int[]) a.depth.invoke(texture);
                 encodeFace(colour, depth, address + ((face >> 1) * 16L + (face & 1) * 16L * 48) * 4);
             }
-        } catch (RuntimeException runtime) {
-            throw runtime;
-        } catch (Error error) {
-            throw error;
-        } catch (Throwable throwable) {
-            throw new IllegalStateException("Unable to upload Voxy tint metadata", throwable);
+        } catch (InvocationTargetException exception) {
+            throw RoxyReflection.rethrowCause(exception, "Unable to upload Voxy tint metadata");
+        } catch (RuntimeException | Error exception) {
+            throw exception;
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Unable to upload Voxy tint metadata", exception);
         }
     }
 
@@ -87,32 +86,21 @@ public final class RoxyTextureTintBridge {
         try {
             Class<?> data = texturesType.getComponentType();
             ClassLoader loader = data.getClassLoader();
-            MethodHandles.Lookup lookup = MethodHandles.lookup();
-            Method uploadMethod = Class.forName("me.cortex.voxy.client.core.model.MipGen", false, loader)
+            Method upload = Class.forName("me.cortex.voxy.client.core.model.MipGen", false, loader)
                     .getMethod("putTextures", boolean.class, texturesType, bufferType);
-            Method colourMethod = data.getMethod("colour");
-            Method depthMethod = data.getMethod("depth");
-            Method widthMethod = data.getMethod("width");
-            Method heightMethod = data.getMethod("height");
+            Method colour = data.getMethod("colour");
+            Method depth = data.getMethod("depth");
+            Method width = data.getMethod("width");
+            Method height = data.getMethod("height");
             Field address = bufferType.getField("address");
             Field size = bufferType.getField("size");
-            uploadMethod.trySetAccessible();
-            colourMethod.trySetAccessible();
-            depthMethod.trySetAccessible();
-            widthMethod.trySetAccessible();
-            heightMethod.trySetAccessible();
+            upload.trySetAccessible();
+            colour.trySetAccessible();
+            depth.trySetAccessible();
+            width.trySetAccessible();
+            height.trySetAccessible();
             address.trySetAccessible();
             size.trySetAccessible();
-            MethodHandle upload = lookup.unreflect(uploadMethod)
-                    .asType(MethodType.methodType(void.class, boolean.class, Object.class, Object.class));
-            MethodHandle colour = lookup.unreflect(colourMethod)
-                    .asType(MethodType.methodType(int[].class, Object.class));
-            MethodHandle depth = lookup.unreflect(depthMethod)
-                    .asType(MethodType.methodType(int[].class, Object.class));
-            MethodHandle width = lookup.unreflect(widthMethod)
-                    .asType(MethodType.methodType(int.class, Object.class));
-            MethodHandle height = lookup.unreflect(heightMethod)
-                    .asType(MethodType.methodType(int.class, Object.class));
             //? if fabric {
             /*return new Accessors(upload, colour, depth, width, height, address, size);
             *///?} else {
@@ -126,11 +114,11 @@ public final class RoxyTextureTintBridge {
     }
 
     private record Accessors(
-            MethodHandle upload,
-            MethodHandle colour,
-            MethodHandle depth,
-            MethodHandle width,
-            MethodHandle height,
+            Method upload,
+            Method colour,
+            Method depth,
+            Method width,
+            Method height,
             Field address,
             //? if fabric {
             /*Field size
