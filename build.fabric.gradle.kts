@@ -3,6 +3,7 @@ import org.gradle.language.jvm.tasks.ProcessResources
 
 plugins {
     id("fabric-loom")
+    id("me.modmuss50.mod-publish-plugin")
 }
 
 val mcVersion = property("deps.minecraft") as String

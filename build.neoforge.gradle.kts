@@ -10,6 +10,7 @@ import java.util.zip.ZipFile
 
 plugins {
     id("net.neoforged.moddev")
+    id("me.modmuss50.mod-publish-plugin")
 }
 
 val mcVersion = property("deps.minecraft") as String

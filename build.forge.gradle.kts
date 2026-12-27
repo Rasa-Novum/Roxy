@@ -7,6 +7,7 @@ import java.io.File
 
 plugins {
     id("net.neoforged.moddev.legacyforge")
+    id("me.modmuss50.mod-publish-plugin")
 }
 
 val mcVersion = property("deps.minecraft") as String
