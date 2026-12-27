@@ -2,13 +2,21 @@ package net.rasanovum.roxy.bridge;
 
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL45;
+import org.lwjgl.opengl.GLCapabilities;
 
 import java.util.ArrayDeque;
 
 public final class RoxyFramebufferBridge {
+    private static final int GL_PARAMETER_BUFFER_ARB = 0x80EE;
+    private static final int GL_PARAMETER_BUFFER_BINDING_ARB = 0x80EF;
     private static final ThreadLocal<ArrayDeque<FramebufferState>> SAVED_STATES = ThreadLocal.withInitial(ArrayDeque::new);
     private static int cachedMaxDrawBuffers;
     private static int adapterFramebuffer;
@@ -54,6 +62,16 @@ public final class RoxyFramebufferBridge {
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
         GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBox);
         boolean scissorEnabled = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+        GLCapabilities caps = GL.getCapabilities();
+        boolean hasParameterBuffer = caps != null && (caps.OpenGL46 || caps.GL_ARB_indirect_parameters);
+        int parameterBuffer = hasParameterBuffer ? GL11.glGetInteger(GL_PARAMETER_BUFFER_BINDING_ARB) : 0;
+        int drawIndirectBuffer = GL11.glGetInteger(GL40.GL_DRAW_INDIRECT_BUFFER_BINDING);
+        int dispatchIndirectBuffer = GL11.glGetInteger(GL43.GL_DISPATCH_INDIRECT_BUFFER_BINDING);
+        int uniformBuffer = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING);
+        int uniformBuffer0 = GL30.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, 0);
+        long uniformBuffer0Start = uniformBuffer0 != 0 ? GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_START, 0) : 0L;
+        long uniformBuffer0Size = uniformBuffer0 != 0 ? GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_SIZE, 0) : 0L;
+        int shaderStorageBuffer = GL11.glGetInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING);
         AdapterBinding binding = drawFramebuffer != 0 ? bindAdapter(drawBuffers) : null;
         boolean adapterBound = binding != null;
         SAVED_STATES.get().push(new FramebufferState(
@@ -62,7 +80,16 @@ public final class RoxyFramebufferBridge {
                 viewport,
                 scissorBox,
                 scissorEnabled,
-                adapterBound
+                adapterBound,
+                hasParameterBuffer,
+                parameterBuffer,
+                drawIndirectBuffer,
+                dispatchIndirectBuffer,
+                uniformBuffer,
+                uniformBuffer0,
+                uniformBuffer0Start,
+                uniformBuffer0Size,
+                shaderStorageBuffer
         ));
         if (adapterBound) {
             if (scissorEnabled) GL11.glDisable(GL11.GL_SCISSOR_TEST);
@@ -191,6 +218,19 @@ public final class RoxyFramebufferBridge {
             GL11.glScissor(state.scissorBox[0], state.scissorBox[1], state.scissorBox[2], state.scissorBox[3]);
             if (state.scissorEnabled) GL11.glEnable(GL11.GL_SCISSOR_TEST);
             else GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            if (state.hasParameterBuffer) {
+                GL15.glBindBuffer(GL_PARAMETER_BUFFER_ARB, state.parameterBuffer);
+            }
+            GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, state.drawIndirectBuffer);
+            GL15.glBindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, state.dispatchIndirectBuffer);
+            if (state.uniformBuffer0 != 0 && state.uniformBuffer0Size > 0L) {
+                GL30.glBindBufferRange(GL31.GL_UNIFORM_BUFFER, 0, state.uniformBuffer0,
+                        state.uniformBuffer0Start, state.uniformBuffer0Size);
+            } else {
+                GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 0, state.uniformBuffer0);
+            }
+            GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, state.uniformBuffer);
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, state.shaderStorageBuffer);
         }
         GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, (int) (framebuffers >>> 32));
     }
@@ -204,7 +244,16 @@ public final class RoxyFramebufferBridge {
             int[] viewport,
             int[] scissorBox,
             boolean scissorEnabled,
-            boolean adapterBound
+            boolean adapterBound,
+            boolean hasParameterBuffer,
+            int parameterBuffer,
+            int drawIndirectBuffer,
+            int dispatchIndirectBuffer,
+            int uniformBuffer,
+            int uniformBuffer0,
+            long uniformBuffer0Start,
+            long uniformBuffer0Size,
+            int shaderStorageBuffer
     ) {
     }
 }

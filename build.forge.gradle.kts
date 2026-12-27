@@ -205,6 +205,14 @@ val fabricStubsJar = tasks.register<Jar>("fabricStubsJar") {
     manifest.attributes("FMLModType" to "GAMELIBRARY")
 }
 
+val embeddedHostJar = tasks.register<Jar>("embeddedHostJar") {
+    dependsOn(patchRuntimeReflection)
+    archiveFileName.set("roxy-embedded-host.jar")
+    from(mainOutput.classesDirs) {
+        include("net/rasanovum/roxyhost/**/*.class", "net/rasanovum/roxy/client/**/*.class", "net/rasanovum/roxyfabric/**/*.class")
+    }
+}
+
 tasks.named<ProcessResources>("processResources") {
     dependsOn(tasks.named("createMinecraftArtifacts"), generateHierarchy, patchRuntimeReflection, prepareMacOsArm64Natives)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -243,20 +251,6 @@ tasks.named<ProcessResources>("processResources") {
         into("roxy/mappings")
         rename { "client-$mcVersion.txt" }
     }
-    from(mainOutput.classesDirs) {
-        include("net/rasanovum/roxyhost/**", "net/rasanovum/roxy/client/**", "net/rasanovum/roxyfabric/**")
-        eachFile { path = "roxy/embedded/" + path.removeSuffix(".class") + ".bin" }
-    }
-    doLast {
-        val classes = mainOutput.classesDirs.asFileTree.matching {
-            include("net/rasanovum/roxyhost/**/*.class", "net/rasanovum/roxy/client/**/*.class", "net/rasanovum/roxyfabric/**/*.class")
-        }
-        val names = classes.files.map { file ->
-            mainOutput.classesDirs.files.first { file.toPath().startsWith(it.toPath()) }
-                .toPath().relativize(file.toPath()).toString().replace('\\', '/')
-        }.sorted()
-        destinationDir.resolve("roxy/embedded-classes.txt").writeText(names.joinToString("\n"))
-    }
 }
 
 tasks.named<Jar>("sourcesJar") {
@@ -264,13 +258,14 @@ tasks.named<Jar>("sourcesJar") {
 }
 
 tasks.named<Jar>("jar") {
-    dependsOn(patchRuntimeReflection, fabricStubsJar)
+    dependsOn(patchRuntimeReflection, fabricStubsJar, embeddedHostJar)
     if (shadeJoml != null) {
         dependsOn(shadeJoml)
         from({ zipTree(shadedJoml.get().asFile) })
     }
     exclude("net/fabricmc/**", "net/rasanovum/roxyhost/**", "net/rasanovum/roxy/client/**", "net/rasanovum/roxyfabric/**")
     from(fabricStubsJar.flatMap { it.archiveFile }) { into("META-INF/jars") }
+    from(embeddedHostJar.flatMap { it.archiveFile }) { into("roxy") }
     manifest.attributes("MixinConfigs" to "roxy.mixins.json", "FMLModType" to "MOD")
 }
 
