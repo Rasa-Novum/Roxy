@@ -2277,6 +2277,26 @@ public final class RoxyVoxyNodePatches {
             private boolean callbackFound;
 
             @Override
+            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                AnnotationVisitor delegate = super.visitAnnotation(descriptor, visible);
+                if (!"Lorg/spongepowered/asm/mixin/Mixin;".equals(descriptor) || delegate == null) {
+                    return delegate;
+                }
+                return new AnnotationVisitor(Opcodes.ASM9, delegate) {
+                    @Override
+                    public void visit(String name, Object value) {
+                        if (!"priority".equals(name)) super.visit(name, value);
+                    }
+
+                    @Override
+                    public void visitEnd() {
+                        super.visit("priority", 900);
+                        super.visitEnd();
+                    }
+                };
+            }
+
+            @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor,
                                              String signature, String[] exceptions) {
                 if (!name.equals(VOXY_RENDER_SYSTEM_CALLBACK) || callbackFound) {

@@ -323,12 +323,14 @@ public final class RoxyBytecodeRemapper {
         output = patchVoxyWorldImporterDefaultBiomeProvider(output);
         output = patchVoxyStoredStateDataFix(output);
         output = patchVoxyConfigDefaults(output);
+        output = RoxyVoxyConfigInitPatch.patchVoxyConfig(output);
 
         output = patchMinecraftVersionBridges(output);
         output = RoxyFramebufferResizePatch.patchNormalRenderPipeline(output);
         output = RoxyVertigoIngestPatch.patch(output);
         output = RoxyIntelPrefixSumPatch.patch(output);
         output = patchMacOSGraphicsGuard(output);
+        output = RoxyVoxyConfigInitPatch.patchVoxyClient(output);
         output = patchVoxyJomlMemoryAccess(output);
         output = patchLoginSessionHook(output);
         output = patchFabricMetadata ? patchFabricMetadataAccess(output) : output;
@@ -5672,6 +5674,26 @@ public final class RoxyBytecodeRemapper {
             private boolean callbackFound;
 
             @Override
+            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                AnnotationVisitor delegate = super.visitAnnotation(descriptor, visible);
+                if (!"Lorg/spongepowered/asm/mixin/Mixin;".equals(descriptor) || delegate == null) {
+                    return delegate;
+                }
+                return new AnnotationVisitor(Opcodes.ASM9, delegate) {
+                    @Override
+                    public void visit(String name, Object value) {
+                        if (!"priority".equals(name)) super.visit(name, value);
+                    }
+
+                    @Override
+                    public void visitEnd() {
+                        super.visit("priority", 900);
+                        super.visitEnd();
+                    }
+                };
+            }
+
+            @Override
             public MethodVisitor visitMethod(
                     int access,
                     String name,
@@ -5729,9 +5751,11 @@ public final class RoxyBytecodeRemapper {
         methods.visitEnd();
         if (order != null) inject.visit("order", order);
         inject.visit("remap", remap);
-        AnnotationVisitor at = inject.visitAnnotation("at", AT);
+        AnnotationVisitor atArray = inject.visitArray("at");
+        AnnotationVisitor at = atArray.visitAnnotation(null, AT);
         at.visit("value", atValue);
         at.visitEnd();
+        atArray.visitEnd();
         inject.visitEnd();
     }
 
@@ -6207,7 +6231,12 @@ public final class RoxyBytecodeRemapper {
                 for (int i = 0; i < annotation.values.size(); i += 2) {
                     if (!annotation.values.get(i).equals("at")) continue;
                     for (Object value : (java.util.List<?>) annotation.values.get(i + 1)) {
-                        ((org.objectweb.asm.tree.AnnotationNode) value).values = new java.util.ArrayList<>(java.util.List.of("value", "HEAD"));
+                        ((org.objectweb.asm.tree.AnnotationNode) value).values = new java.util.ArrayList<>(java.util.List.of(
+                                "value", "FIELD",
+                                "target", "Lnet/minecraft/client/Minecraft;gameMode:Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;",
+                                "opcode", Opcodes.PUTFIELD,
+                                "shift", new String[]{"Lorg/spongepowered/asm/mixin/injection/At$Shift;", "AFTER"}
+                        ));
                     }
                 }
             }

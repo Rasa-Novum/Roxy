@@ -109,7 +109,14 @@ subprojects {
                     val f = rootProject.file("CHANGELOG.md")
                     if (f.exists()) f.readText().trim() else ""
                 })
-                type.set(if (project.version.toString().contains("-")) ReleaseType.BETA else ReleaseType.STABLE)
+                type.set(providers.gradleProperty("publish.type").map {
+                    when (it.lowercase()) {
+                        "alpha" -> ReleaseType.ALPHA
+                        "beta" -> ReleaseType.BETA
+                        "stable", "release" -> ReleaseType.STABLE
+                        else -> throw IllegalArgumentException("Unknown publish.type: $it")
+                    }
+                }.orElse(if (project.version.toString().contains("-")) ReleaseType.BETA else ReleaseType.STABLE))
                 modLoaders.add(loader)
                 dryRun.set(providers.gradleProperty("publish.dryRun").map(String::toBoolean).orElse(false))
 
@@ -119,6 +126,32 @@ subprojects {
                         projectId.set(modrinthId)
                         accessToken.set(providers.environmentVariable("MODRINTH_TOKEN"))
                         minecraftVersions.add(mc)
+                        if (loader == "forge") {
+                            optional {
+                                slug.set("voxy")
+                                version.set("H3w2nVdU")
+                            }
+                        } else {
+                            requires {
+                                slug.set("voxy")
+                                version.set("H3w2nVdU")
+                            }
+                        }
+                        when (loader) {
+                            "fabric" -> {
+                                requires("fabric-api", "sodium")
+                                optional("iris", "modmenu")
+                                if (mc == "1.20.1") optional("embeddium")
+                            }
+                            "neoforge" -> {
+                                requires("sodium", "forgified-fabric-api")
+                                optional("iris")
+                            }
+                            "forge" -> {
+                                requires("embeddium")
+                                optional("oculus")
+                            }
+                        }
                     }
                 }
                 val curseforgeId = findProperty("publish.curseforge_id")?.toString()?.trim().orEmpty()
@@ -129,6 +162,21 @@ subprojects {
                         minecraftVersions.add(mc)
                         client.set(true)
                         server.set(false)
+                        when (loader) {
+                            "fabric" -> {
+                                requires("fabric-api", "sodium")
+                                optional("irisshaders", "modmenu")
+                                if (mc == "1.20.1") optional("embeddium")
+                            }
+                            "neoforge" -> {
+                                requires("sodium", "forgified-fabric-api")
+                                optional("irisshaders")
+                            }
+                            "forge" -> {
+                                requires("embeddium")
+                                optional("oculus")
+                            }
+                        }
                     }
                 }
             }

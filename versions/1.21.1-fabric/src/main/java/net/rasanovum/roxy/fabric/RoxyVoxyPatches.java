@@ -5,6 +5,7 @@ import net.rasanovum.roxy.core.RoxyInstanceLockPatch;
 import net.rasanovum.roxy.core.RoxyVoxyNodePatches;
 import net.rasanovum.roxy.loader.RoxyFramebufferResizePatch;
 import net.rasanovum.roxy.loader.RoxyMacOSGraphicsPatch;
+import net.rasanovum.roxy.loader.RoxyVoxyConfigInitPatch;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -115,6 +116,7 @@ public final class RoxyVoxyPatches {
         builder.addClassPatch("me/cortex/voxy/client/core/NormalRenderPipeline", RoxyVoxyPatches::patchVoxyNormalFogSetup);
         builder.addClassPatch(RoxyFramebufferResizePatch.NORMAL_RENDER_PIPELINE, RoxyFramebufferResizePatch::patchNormalRenderPipeline);
         builder.addClassPatch(RoxyMacOSGraphicsPatch.VOXY_CLIENT, RoxyMacOSGraphicsPatch::patchVoxyClient);
+        builder.addClassPatch(RoxyVoxyConfigInitPatch.VOXY_CLIENT, RoxyVoxyConfigInitPatch::patchVoxyClient);
         builder.addClassPatch(VOXY_TEXTURE_BAKERY, RoxyVoxyPatches::patchVoxyTextureSetup);
         builder.addClassPatch(VOXY_TEXTURE_BAKERY, RoxyVoxyPatches::patchVoxyBakedModel);
         builder.addClassPatch(VOXY_MODEL_FACTORY, RoxyVoxyPatches::patchVoxyModelTinting);
@@ -134,6 +136,7 @@ public final class RoxyVoxyPatches {
         builder.addClassPatch(VOXY_CLIENT_INSTANCE, RoxyVoxyPatches::patchVoxyIntegratedServerWorldPath);
         builder.addClassPatch(VOXY_COMMANDS, RoxyVoxyPatches::patchVoxyIntegratedServerWorldPath);
         builder.addClassPatch(VOXY_CONFIG, RoxyVoxyPatches::patchVoxyConfigDefaults);
+        builder.addClassPatch(RoxyVoxyConfigInitPatch.VOXY_CONFIG, RoxyVoxyConfigInitPatch::patchVoxyConfig);
         builder.addClassPatch(VOXY_CONFIG_MENU, RoxyVoxyPatches::patchVoxyConfigMenu);
         builder.addClassPatch("me/cortex/voxy/client/DebugEntries", RoxyVoxyPatches::patchVoxyDebugEntries);
 
