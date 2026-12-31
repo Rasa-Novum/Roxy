@@ -353,6 +353,7 @@ public final class RoxyBytecodeRemapper {
         registerPatch(map, VOXY_WORLD_IMPORTER, RoxyBytecodeRemapper::patchVoxyWorldImporterDefaultBiomeProvider);
         registerPatch(map, "me/cortex/voxy/common/world/other/Mapper$StateEntry", RoxyBytecodeRemapper::patchVoxyStoredStateDataFix);
         registerPatch(map, VOXY_CONFIG, RoxyBytecodeRemapper::patchVoxyConfigDefaults);
+        registerPatch(map, RoxyVoxyConfigInitPatch.VOXY_CONFIG, RoxyVoxyConfigInitPatch::patchVoxyConfig);
         registerPatch(map, VOXY_CONFIG_MENU, RoxyBytecodeRemapper::patchVoxyConfigMenu);
         return map;
     }
@@ -390,6 +391,7 @@ public final class RoxyBytecodeRemapper {
         output = patchMinecraftVersionBridges(output);
         if (mappedClass.equals("me/cortex/voxy/client/VoxyClient")) {
             output = patchMacOSGraphicsGuard(output);
+            output = RoxyVoxyConfigInitPatch.patchVoxyClient(output);
         }
         if (mappedClass.startsWith("me/cortex/voxy/")) {
             output = patchVoxyJomlMemoryAccess(output);
@@ -5514,6 +5516,26 @@ public final class RoxyBytecodeRemapper {
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             private int callbackAccess;
             private boolean callbackFound;
+
+            @Override
+            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                AnnotationVisitor delegate = super.visitAnnotation(descriptor, visible);
+                if (!"Lorg/spongepowered/asm/mixin/Mixin;".equals(descriptor) || delegate == null) {
+                    return delegate;
+                }
+                return new AnnotationVisitor(Opcodes.ASM9, delegate) {
+                    @Override
+                    public void visit(String name, Object value) {
+                        if (!"priority".equals(name)) super.visit(name, value);
+                    }
+
+                    @Override
+                    public void visitEnd() {
+                        super.visit("priority", 900);
+                        super.visitEnd();
+                    }
+                };
+            }
 
             @Override
             public MethodVisitor visitMethod(

@@ -326,11 +326,13 @@ public final class RoxyBytecodeRemapper {
         output = patchVoxyWorldImporterDefaultBiomeProvider(output);
         output = patchVoxyStoredStateDataFix(output);
         output = patchVoxyConfigDefaults(output);
+        output = RoxyVoxyConfigInitPatch.patchVoxyConfig(output);
 
         output = patchMinecraftVersionBridges(output);
         output = RoxyFramebufferResizePatch.patchNormalRenderPipeline(output);
         output = RoxyIntelPrefixSumPatch.patch(output);
         output = patchMacOSGraphicsGuard(output);
+        output = RoxyVoxyConfigInitPatch.patchVoxyClient(output);
         output = patchVoxyJomlMemoryAccess(output);
         output = patchFabricMetadata ? patchFabricMetadataAccess(output) : output;
         output = RoxyInstanceLockPatch.patch(output);
@@ -778,11 +780,21 @@ public final class RoxyBytecodeRemapper {
                     if (value instanceof java.util.List<?> list) {
                         for (Object element : list) {
                             if (element instanceof org.objectweb.asm.tree.AnnotationNode at) {
-                                at.values = new java.util.ArrayList<>(java.util.List.of("value", "HEAD"));
+                                at.values = new java.util.ArrayList<>(java.util.List.of(
+                                        "value", "FIELD",
+                                        "target", "Lnet/minecraft/client/Minecraft;gameMode:Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;",
+                                        "opcode", Opcodes.PUTFIELD,
+                                        "shift", new String[]{"Lorg/spongepowered/asm/mixin/injection/At$Shift;", "AFTER"}
+                                ));
                             }
                         }
                     } else if (value instanceof org.objectweb.asm.tree.AnnotationNode at) {
-                        at.values = new java.util.ArrayList<>(java.util.List.of("value", "HEAD"));
+                        at.values = new java.util.ArrayList<>(java.util.List.of(
+                                "value", "FIELD",
+                                "target", "Lnet/minecraft/client/Minecraft;gameMode:Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;",
+                                "opcode", Opcodes.PUTFIELD,
+                                "shift", new String[]{"Lorg/spongepowered/asm/mixin/injection/At$Shift;", "AFTER"}
+                        ));
                     }
                 }
             }
@@ -6168,6 +6180,26 @@ public final class RoxyBytecodeRemapper {
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             private int callbackAccess;
             private boolean callbackFound;
+
+            @Override
+            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                AnnotationVisitor delegate = super.visitAnnotation(descriptor, visible);
+                if (!"Lorg/spongepowered/asm/mixin/Mixin;".equals(descriptor) || delegate == null) {
+                    return delegate;
+                }
+                return new AnnotationVisitor(Opcodes.ASM9, delegate) {
+                    @Override
+                    public void visit(String name, Object value) {
+                        if (!"priority".equals(name)) super.visit(name, value);
+                    }
+
+                    @Override
+                    public void visitEnd() {
+                        super.visit("priority", 900);
+                        super.visitEnd();
+                    }
+                };
+            }
 
             @Override
             public MethodVisitor visitMethod(
